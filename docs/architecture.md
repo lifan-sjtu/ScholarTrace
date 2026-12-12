@@ -50,7 +50,7 @@ CLI (research/resume/dashboard/report ...)
 | 候选引用 | `collect_citations` |
 | 全文 | `find_open_version`（可在引用阶段提前用） |
 | 引用核验 | `match_reference` `locate_citation` `expand_context` `classify_citation` |
-| 身份核验 | `verify_scholar` |
+| 身份核验 | `verify_scholar`（引用分析/合成阶段也可调用） |
 | 结论/收尾 | `add_claim` `revise_claim` `reject_evidence` `mark_unknown` `finish` |
 
 所有工具带幂等/去重保护：已下载文档不再重复下载、同一 `(document, citation)`
@@ -65,8 +65,9 @@ citation (citing_paper_id, cited_paper_id)
       → claim (text, evidence_ids)
 ```
 
-- `quote` 之间按页内偏移定位，报告可回查；`included=True` 只授予
-  “正面倾向 + 采用/扩展/复用/对比/理论”类证据。
+- `quote` 之间按页内偏移定位，报告可回查；`included=True` 授予两类证据：
+  ①评价词已确认指向本代表作的明确正面评价；②直接采用/扩展/复用数据或代码。
+  仅“对比/理论”或泛泛并列提及不计入。
 - 规则分类 `research/classify.py` 始终可用（离线回退）；`classify_citation`
   优先让同一模型给出分类，失败自动回退规则，两条路径都写 `reason`。
 - 分类之后再过两条精度守卫：`positive_supported`（评价词须在代表作线索 120
@@ -92,8 +93,9 @@ citation (citing_paper_id, cited_paper_id)
 2. 开放全文覆盖率有限：出版商版墙、扫描件、无 OA 链接的论文会进入
    `FULLTEXT_UNAVAILABLE` 缺口，报告中标注为“未知”而非“不存在”。
 3. 规则分类对短引用句的用途判断保守；LLM 分类可读上下文但受提示词与采样影响。
-4. 报告中的“知名学者”结论仅来自 `verify_scholar` 的官方来源核验，
-   未核验的候选只在 `author_candidates.json` 中保留。
+4. 报告中的“知名学者”结论仅来自 `verify_scholar` 的官方来源核验；高 h-index
+   只是“候选”，头衔必须来自 ORCID 雇佣记录或官方页面，核验不到记 `insufficient`
+   并写入 `scholar_verification.json`。
 5. 正向评价守卫偏保守：以编号引用（`[138]`）且句中无作者-年份线索的句子，
    即使确实是正面评价也会降为 neutral；这类句子需要在正式运行中人工复核。
 6. 单次运行的证据精度复核见 `docs/evidence_review.md`；正式 run 需按同口径
