@@ -199,7 +199,7 @@ def test_verify_scholar_tool_falls_back_to_orcid(monkeypatch) -> None:
 
     captured: dict[str, object] = {}
 
-    def fake_verify(name, organization, url, *, author_id):
+    def fake_verify(name, organization, url, *, author_id, **kwargs):
         captured.update(name=name, organization=organization, url=url, author_id=author_id)
         return ScholarVerification(
             author_id=author_id,

@@ -1333,6 +1333,7 @@ class VerifyScholarTool(_Tool):
             organization,
             url,
             author_id=author_id,
+            use_wikidata=True,
         )
         return ToolResult(
             tool=self.spec.name,

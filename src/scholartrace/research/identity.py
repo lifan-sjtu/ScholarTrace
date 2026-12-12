@@ -14,7 +14,7 @@ import httpx
 from ..providers.errors import ProviderError
 from ..schemas import ScholarVerification, VerificationStatus
 
-__all__ = ["TITLE_PATTERNS", "fetch_page_text", "verify_scholar"]
+__all__ = ["TITLE_PATTERNS", "fetch_page_text", "query_wikidata_awards", "verify_scholar"]
 
 TITLE_PATTERNS = re.compile(
     r"(Chair Professor|Associate Professor|Assistant Professor|Professor|"
@@ -95,6 +95,64 @@ def _orcid_employments(
     return "; ".join(dict.fromkeys(entries)), organization
 
 
+_WIKIDATA_SPARQL = """SELECT ?person ?personLabel ?award ?awardLabel ?member ?memberLabel ?employer ?employerLabel WHERE {
+  ?person wdt:P496 "%s" .
+  OPTIONAL { ?person wdt:P166 ?award. }
+  OPTIONAL { ?person wdt:P463 ?member. }
+  OPTIONAL { ?person wdt:P108 ?employer. }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+} LIMIT 50"""
+
+
+def query_wikidata_awards(
+    orcid: str, *, client: httpx.Client | None = None, timeout: float = 40.0
+) -> tuple[list[str], list[str], str | None, str | None]:
+    """按 ORCID 查询 Wikidata 的奖项、学会会员与雇主。
+
+    Wikidata 的 P166（award received）能覆盖 IEEE/ACM Fellow、院士、学会奖项等，
+    比 ORCID 的 role-title 更接近“知名学者”的判定；查不到时返回空列表。
+    """
+
+    query = _WIKIDATA_SPARQL % orcid
+    try:
+        if client is None:
+            response = httpx.get(
+                "https://query.wikidata.org/sparql",
+                params={"query": query, "format": "json"},
+                headers={"User-Agent": "ScholarTrace/0.1"},
+                timeout=timeout,
+            )
+        else:
+            response = client.get(
+                "https://query.wikidata.org/sparql",
+                params={"query": query, "format": "json"},
+                headers={"User-Agent": "ScholarTrace/0.1"},
+            )
+    except httpx.HTTPError:
+        return [], [], None, None
+    if response.status_code >= 400:
+        return [], [], None, None
+    try:
+        payload = response.json()
+    except ValueError:
+        return [], [], None, None
+
+    awards: list[str] = []
+    memberships: list[str] = []
+    employer: str | None = None
+    entity: str | None = None
+    for row in (payload.get("results") or {}).get("bindings") or []:
+        if "person" in row and entity is None:
+            entity = row["person"].get("value")
+        if "awardLabel" in row:
+            awards.append(row["awardLabel"].get("value"))
+        if "memberLabel" in row:
+            memberships.append(row["memberLabel"].get("value"))
+        if "employerLabel" in row and employer is None:
+            employer = row["employerLabel"].get("value")
+    return list(dict.fromkeys(awards)), list(dict.fromkeys(memberships)), employer, entity
+
+
 def verify_scholar(
     name: str,
     organization: str | None,
@@ -103,6 +161,8 @@ def verify_scholar(
     author_id: str,
     client: httpx.Client | None = None,
     timeout: float = 40.0,
+    use_wikidata: bool = False,
+    wikidata_client: httpx.Client | None = None,
 ) -> ScholarVerification:
     """从官方页面提取职称/荣誉原文；找不到明确头衔就记 insufficient，不臆造。
 
@@ -111,6 +171,22 @@ def verify_scholar(
     """
 
     orcid = _orcid_id(url)
+    if orcid and use_wikidata:
+        awards, memberships, employer, entity = query_wikidata_awards(
+            orcid, client=wikidata_client, timeout=timeout
+        )
+        if awards:
+            # 奖项/ Fellow 身份比 ORCID 的 role-title 更能证明“知名学者”。
+            return ScholarVerification(
+                author_id=author_id,
+                title_or_award="; ".join(awards),
+                organization=employer or organization,
+                official_url=entity or url,
+                source_excerpt="Wikidata: "
+                + "; ".join(dict.fromkeys(awards + memberships)),
+                checked_at=datetime.now(timezone.utc),
+                status=VerificationStatus.VERIFIED,
+            )
     if orcid:
         text, orcid_organization = _orcid_employments(orcid, client=client, timeout=timeout)
         # ORCID 摘录里的机构与头衔来自同一条雇佣记录，优先保持一致；

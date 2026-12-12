@@ -40,6 +40,31 @@ class SemanticScholarClient:
         """按 DOI:xxx 或 S2 paperId 取单篇元数据（含 openAccessPdf）。"""
         return dict(self._http.get_json(f"/paper/{paper_id}", {"fields": fields}) or {})
 
+    def paper_citation_contexts(
+        self,
+        paper_id: str,
+        *,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """引用句 + 引用意图（不需要 PDF）。
+
+        S2 的 `contextsWithIntent` 返回 `{context, intents}`，intents 取值
+        methodology / background / result；适合在全文不可得时补充“引用语境”，
+        但它不是全文核验，证据应标 insufficient 而不是 verified。
+        """
+
+        data = self._http.get_json(
+            f"/paper/{paper_id}/citations",
+            {
+                "limit": limit,
+                "fields": (
+                    "citingPaper.paperId,citingPaper.title,citingPaper.externalIds,"
+                    "contextsWithIntent,intents,isInfluential"
+                ),
+            },
+        )
+        return list(data.get("data") or [])
+
     def paper_citations(
         self,
         paper_id: str,

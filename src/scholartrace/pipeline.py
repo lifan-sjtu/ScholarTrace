@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 from pydantic import BaseModel
@@ -21,6 +22,7 @@ from .schemas import (
     ScholarVerification,
     WorkflowStage,
 )
+from .providers.semantic_scholar import SemanticScholarClient
 from .storage.artifacts import RunStore
 from .tools.context import ToolContext
 
@@ -79,4 +81,7 @@ def _infer_stage(state: ResearchState) -> WorkflowStage:
 
 
 def build_context(config: Config, store: RunStore | None = None) -> ToolContext:
-    return ToolContext(config, store=store)
+    """装配工具上下文；Semantic Scholar 可选，设置 S2_API_KEY 可显著提高限额。"""
+
+    s2 = SemanticScholarClient(api_key=os.getenv("S2_API_KEY") or None)
+    return ToolContext(config, store=store, semantic_scholar=s2)
