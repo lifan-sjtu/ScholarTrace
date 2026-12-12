@@ -16,6 +16,7 @@ htmlcov/
 
 # 运行产物（每次运行必须可重建）
 outputs/*.log
+outputs/logs/
 outputs/runs/*
 !outputs/runs/.gitkeep
 
