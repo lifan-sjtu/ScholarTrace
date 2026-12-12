@@ -156,3 +156,20 @@ def test_pending_pairs_skip_exhausted_locate_gaps() -> None:
         }
     )
     assert state.pending_pairs() == []
+
+
+def test_finish_blocked_when_coverage_insufficient() -> None:
+    state = ResearchState.model_validate(
+        {
+            "run_id": "t-finish-block",
+            "stage": "citation_analysis",
+            "representative_papers": [
+                {"paper_id": "openalex:W1", "title": "Paper 1"},
+                {"paper_id": "openalex:W2", "title": "Paper 2"},
+            ],
+        }
+    )
+    controller = Controller(
+        config=_config(), registry=default_registry(), llm=RuleBasedLLM([], fallback={"action": "finish"})
+    )
+    assert controller._finish_blocked(state) is True

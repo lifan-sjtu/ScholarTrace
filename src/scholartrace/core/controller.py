@@ -218,7 +218,8 @@ class Controller:
             progressed = self._apply(state, decision, result)
             self._log(state, decision, result)
 
-            if isinstance(result.data, dict) and result.data.get("no_op"):
+            observed = self._last_observation.get("data") if isinstance(self._last_observation, dict) else {}
+            if isinstance(observed, dict) and observed.get("no_op"):
                 no_op_streak += 1
                 if no_op_streak >= 8:
                     state.finished = True
@@ -487,10 +488,41 @@ class Controller:
             expected_result=raw.get("expected_result"),
         )
 
+    def _finish_blocked(self, state: ResearchState) -> bool:
+        """引用分析阶段覆盖不足时，不允许模型提前 finish。
+
+        至少要求 8 篇全文，且 2 篇代表作（不足 2 篇按实际篇数）有正文证据；
+        否则把“继续下载/定位”的提示返回给模型，而不是带着 1 篇代表作结束。
+        """
+
+        if state.stage is not WorkflowStage.CITATION_ANALYSIS:
+            return False
+        if len(state.documents) >= 8:
+            return False
+        cited = {
+            cite.cited_paper_id
+            for cite in state.candidate_citations
+            if any(item.citation_id == cite.citation_id for item in state.evidence)
+        }
+        return len(cited) < min(2, len(state.representative_papers))
+
     def _apply(self, state: ResearchState, decision: Decision, result: ToolResult) -> bool:
         """把工具观察合并进状态；返回是否产生集合增长/阶段变化。"""
 
         data = result.data if isinstance(result.data, dict) else {}
+        if decision.action == ActionName.FINISH.value and self._finish_blocked(state):
+            self._last_observation = {
+                "tool": "finish",
+                "ok": True,
+                "data": {
+                    "no_op": True,
+                    "message": (
+                        "覆盖不足，暂不能结束：请继续 find_open_version 获取全文，"
+                        "或 locate_citation 处理 pending_pairs；至少 2 篇代表作需要有正文证据。"
+                    ),
+                },
+            }
+            return True
         if data.get("no_op"):
             # 工具幂等跳过（已下载/已定位/已分类）：模型已收到“无需重复”，不算无进展。
             return True
