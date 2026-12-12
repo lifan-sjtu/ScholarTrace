@@ -166,6 +166,18 @@ pytest
 > Windows 下若在 Git Bash 中看到中文乱码，是控制台编码问题，
 > 设 `PYTHONUTF8=1` 或在 PowerShell 中运行即可；文件本身一律 UTF-8。
 
+### GROBID（可选，提升数字引用消歧）
+
+启动 GROBID 服务后设置 `GROBID_URL`，`match_reference` 会优先解析 TEI 的
+`biblStruct` / `ref target`，按 DOI/标题精确匹配，失败再回退正则：
+
+```bat
+docker run --rm -p 8070:8070 grobid/grobid:0.8.2
+set GROBID_URL=http://localhost:8070
+```
+
+不设置时不影响主流程，只是数字引用消歧精度较低。
+
 ## 目录结构
 
 ```
