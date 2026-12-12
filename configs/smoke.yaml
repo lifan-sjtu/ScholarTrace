@@ -1,0 +1,37 @@
+run:
+  mode: full
+  output_root: outputs/runs
+  time_range:
+    start_year: 2015
+    end_year: 2026
+  sources: [openalex]
+  selection:
+    representative_papers: 1
+    candidates_per_paper: 5
+    fulltext_checks_per_paper: 3
+    notable_h_index: 40
+  budget:
+    max_steps: 80
+    max_llm_calls: 100
+    max_search_calls: 100
+    max_retries: 3
+  stage_limits:
+    citation_analysis: 20
+
+target:
+  name: 王瑞
+  english_name: Rui Wang
+  affiliations: [上海交通大学]
+  homepage: null
+  orcid: null
+  openalex_id: A5100431149
+  external_ids: {}
+  research_direction: null
+  notable_citers: []
+
+llm:
+  model: null
+  base_url: null
+  temperature: 0.0
+  max_output_tokens: null
+
