@@ -45,6 +45,8 @@ class ToolContext:
         self.text: dict[str, str] = {}
         self.markers: dict[tuple[str, str], str] = {}
         self.authors: dict[str, dict[str, Any]] = {}
+        # 按目标代表作缓存 S2 citation contexts（PDF 不可得时的补充语境）。
+        self.s2_contexts: dict[str, list[dict[str, Any]]] = {}
         self.evidence_seq = 0
         # 恢复运行/分段执行时，把已落盘的引用论文元数据重新装回内存，
         # 否则新定位的证据拿不到作者信息，无法触发身份核验。

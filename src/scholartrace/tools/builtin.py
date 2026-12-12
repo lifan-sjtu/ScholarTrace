@@ -110,6 +110,69 @@ def _s2_open_pdf(ctx: ToolContext, doi: str) -> str | None:
     return str(pdf.get("url") or "") or None
 
 
+def _s2_context_evidence(ctx: ToolContext, state: Any, citing_paper_id: str) -> list[dict[str, Any]]:
+    """PDF 不可得时，用 Semantic Scholar citation contexts 补充引用语境。
+
+    这些证据没有全文页码，只能标 ``insufficient``，不能进入正向结论；
+    但能提高覆盖统计，并让分类器看到“引用论文在哪句话里提到了代表作”。
+    """
+
+    s2 = getattr(ctx, "semantic_scholar", None)
+    if s2 is None:
+        return []
+    cite = next(
+        (item for item in state.candidate_citations if item.citing_paper_id == citing_paper_id),
+        None,
+    )
+    if cite is None:
+        return []
+    target = next(
+        (item for item in state.representative_papers if item.paper_id == cite.cited_paper_id),
+        None,
+    )
+    if target is None or not target.doi:
+        return []
+    if target.paper_id not in ctx.s2_contexts:
+        try:
+            ctx.s2_contexts[target.paper_id] = s2.paper_citation_contexts(
+                f"DOI:{target.doi}", limit=100
+            )
+        except Exception:  # noqa: BLE001 - S2 限流/网络失败不应阻断主流程
+            ctx.s2_contexts[target.paper_id] = []
+    work = ctx.works.get(citing_paper_id) or {}
+    doi = str(work.get("doi") or "").lower()
+    title = str(work.get("title") or "").lower()
+    for entry in ctx.s2_contexts[target.paper_id]:
+        citing = entry.get("citingPaper") or {}
+        external = citing.get("externalIds") or {}
+        citing_doi = str(external.get("DOI") or "").lower()
+        citing_title = str(citing.get("title") or "").lower()
+        if (doi and citing_doi == doi) or (title and title in citing_title):
+            items: list[dict[str, Any]] = []
+            for item in (entry.get("contextsWithIntent") or [])[:3]:
+                text = str(item.get("context") or "").strip()
+                if len(text) < 30:
+                    continue
+                ctx.evidence_seq = max(
+                    ctx.evidence_seq,
+                    _max_seq("ev-", [item.evidence_id for item in state.evidence]),
+                )
+                ctx.evidence_seq += 1
+                items.append(
+                    Evidence(
+                        evidence_id=f"ev-{ctx.evidence_seq:04d}",
+                        citation_id=cite.citation_id,
+                        document_id=None,
+                        quote=text,
+                        offsets=(0, len(text)),
+                        verification_status=VerificationStatus.INSUFFICIENT,
+                        reason=None,
+                    ).model_dump(mode="json")
+                )
+            return items
+    return []
+
+
 def _paper_title(paper_id: str, state: Any, ctx: ToolContext) -> tuple[str | None, list[str], int | None]:
     for paper in state.representative_papers:
         if paper.paper_id == paper_id:
@@ -653,6 +716,7 @@ class FindOpenVersionTool(_Tool):
 
         skipped: list[str] = []
         gaps: list[dict[str, Any]] = []
+        s2_evidence: list[dict[str, Any]] = []
         prepared: list[tuple[str, str]] = []
         gap_seq = max(len(state.gaps), _max_seq("gap-", [gap.gap_id for gap in state.gaps]))
 
@@ -701,6 +765,7 @@ class FindOpenVersionTool(_Tool):
             if not url and doi:
                 url = _s2_open_pdf(ctx, doi)
             if not url:
+                s2_evidence.extend(_s2_context_evidence(ctx, state, paper_id))
                 add_gap(paper_id, "未找到合法开放全文")
                 continue
             prepared.append((paper_id, url))
@@ -714,6 +779,7 @@ class FindOpenVersionTool(_Tool):
                     "message": "没有可下载的开放全文（已下载或已标记缺口）",
                     "skipped": skipped,
                     "gaps": gaps,
+                    "evidence": s2_evidence,
                 },
             )
 
@@ -771,10 +837,13 @@ class FindOpenVersionTool(_Tool):
             ok=True,
             data={
                 "documents": documents,
+                "evidence": s2_evidence,
                 "gaps": gaps,
                 "skipped": skipped,
                 "next_stage": (
-                    WorkflowStage.CITATION_ANALYSIS.value if documents else None
+                    WorkflowStage.CITATION_ANALYSIS.value
+                    if documents or s2_evidence
+                    else None
                 ),
                 "message": (
                     f"处理 {len(ids)} 篇：可下载 {len(prepared)}，成功 {len(documents)}，"
@@ -1264,6 +1333,10 @@ class ClassifyCitationTool(_Tool):
         included = (adopted and sentiment is not Sentiment.NEGATIVE) or (
             sentiment is Sentiment.POSITIVE and strong_positive
         )
+        if included and evidence.verification_status is not VerificationStatus.VERIFIED:
+            # S2 citation context 等非全文证据只能作为线索，不能进入结论。
+            included = False
+            reason = f"{reason}；非全文核验（{evidence.verification_status.value}），不纳入结论"
         return ToolResult(
             tool=self.spec.name,
             ok=True,

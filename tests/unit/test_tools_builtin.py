@@ -16,6 +16,7 @@ def _evidence(**overrides: object) -> Evidence:
         "document_id": "doc-0001",
         "quote": "Following this line, we adopt their method and improve it (Wang et al., 2020).",
         "page": 3,
+        "verification_status": "verified",
     }
     payload.update(overrides)
     return Evidence.model_validate(payload)
@@ -323,3 +324,60 @@ def test_classify_citation_keeps_weak_evaluation_out_of_conclusion() -> None:
     assert patch["sentiment"] == "positive"
     assert patch["evaluation_kind"] == "weak_evaluative"
     assert patch["included"] is False
+
+
+def test_find_open_version_falls_back_to_s2_contexts(tmp_path) -> None:
+    from scholartrace.config import Config
+    from scholartrace.tools.context import ToolContext
+
+    class _S2:
+        def get_paper(self, paper_id: str, **kwargs: object) -> dict[str, object]:
+            return {}
+
+        def close(self) -> None:
+            return None
+
+        def paper_citation_contexts(self, paper_id: str, *, limit: int = 100) -> list[dict[str, object]]:
+            return [
+                {
+                    "citingPaper": {
+                        "paperId": "s2-citing",
+                        "title": "A Citing Paper",
+                        "externalIds": {"DOI": "10.1/citing"},
+                    },
+                    "contextsWithIntent": [
+                        {"context": "We adopt RGAT as our graph encoder.", "intents": ["methodology"]}
+                    ],
+                }
+            ]
+
+    config = Config.model_validate({"run": {}, "target": {"name": "王瑞", "english_name": "Rui Wang"}})
+    ctx = ToolContext(config, pdf_dir=tmp_path)
+    ctx.semantic_scholar = _S2()  # type: ignore[assignment]
+    ctx.unpaywall = SimpleNamespace(lookup_pdf=lambda doi: None, close=lambda: None)  # type: ignore[assignment]
+    citing_id = "openalex:C1"
+    ctx.works[citing_id] = {"paper_id": citing_id, "doi": "10.1/citing", "title": "A Citing Paper"}
+    registry = default_registry(ctx)
+    state = _state(
+        representative_papers=[
+            {"paper_id": "openalex:W1", "title": "RGAT", "doi": "10.1/target", "year": 2020}
+        ],
+        candidate_citations=[
+            {
+                "citation_id": "cit-0001",
+                "cited_paper_id": "openalex:W1",
+                "citing_paper_id": citing_id,
+                "source": "openalex",
+            }
+        ],
+    )
+    try:
+        result = registry.execute("find_open_version", {"paper_id": citing_id}, state)
+        assert result.ok is True
+        evidence = result.data["evidence"]
+        assert evidence
+        assert evidence[0]["quote"].startswith("We adopt RGAT")
+        assert evidence[0]["verification_status"] == "insufficient"
+        assert evidence[0]["document_id"] is None
+    finally:
+        ctx.close()

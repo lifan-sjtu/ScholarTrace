@@ -7,7 +7,7 @@
 
 | 限制 | 最值得用的方法 | 来源 | 状态 |
 |---|---|---|---|
-| 全文覆盖率 16%、TACL 0 证据 | Semantic Scholar `contextsWithIntent`：不下载 PDF 也能拿引用句和意图 | S2 Graph API Swagger | 客户端已加，尚未接入工具 |
+| 全文覆盖率 16%、TACL 0 证据 | Semantic Scholar `contextsWithIntent`：不下载 PDF 也能拿引用句和意图 | S2 Graph API Swagger | **已接入** `find_open_version` 兜底 |
 | 正面评价稀少/漏检 | Athar citation sentiment 数据集 + 少样本分类；SciCite intents 做先验 | eLife citation-sentiment-analysis；SciCite | 词表基线已落地 |
 | 代表作覆盖不均/不会换代表作 | 产出率调度 + `ResearchComplete` 式收敛 | open_deep_research；paper-qa | 未实现 |
 | Wang 2020a/b/c/d 消歧 | GROBID TEI `biblStruct` + `ref target` + 坐标 | GROBID 文档 | 未实现 |
@@ -37,9 +37,11 @@ S2 Graph API 的 `/paper/{paper_id}/citations` 支持：
 - `.env.example` 增加 `S2_API_KEY`（匿名限额很容易 429）；
 - 新增 `paper_citation_contexts()`，直接请求 `contextsWithIntent`。
 
-下一步接入点：`FindOpenVersionTool` 在 PDF 失败时，按目标论文 DOI 查一次 S2
+已接入：`FindOpenVersionTool` 在 PDF 失败时，按目标论文 DOI 查一次 S2
 citation contexts（按 target 缓存），匹配当前 citing paper，生成
 `verification_status=insufficient` 的 Evidence，并在报告中标注“S2 语境，非全文核验”。
+这些证据只提高覆盖统计，不进入正向结论（`ClassifyCitationTool` 会强制
+`included=False`）。
 
 ### GROBID
 

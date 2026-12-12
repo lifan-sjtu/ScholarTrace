@@ -50,7 +50,7 @@ from .tools.builtin import default_registry
 from .tools.context import ToolContext
 from .llm.logged import LoggingLLM
 from .llm.policy import HeuristicPolicy
-from .pipeline import load_state
+from .pipeline import build_context, load_state
 
 
 def build_run_id() -> str:
@@ -177,7 +177,7 @@ def run_research(args: argparse.Namespace) -> int:
     store.write_manifest(manifest)
     write_input_yaml(store.run_dir / "input.yaml", config)
 
-    context = ToolContext(config, store=store)
+    context = build_context(config, store=store)
     registry = default_registry(context)
 
     if args.dry_run:
@@ -251,7 +251,7 @@ def resume_run(args: argparse.Namespace) -> int:
     state = ResearchState.model_validate(checkpoint["state"])
     manifest_obj = RunManifest.model_validate(store.read_json("run_manifest.json"))
     if manifest_obj.status == "completed":
-        context = ToolContext(config, store=store)
+        context = build_context(config, store=store)
         try:
             _write_outputs(store, state, manifest_obj)
         finally:
@@ -273,7 +273,7 @@ def resume_run(args: argparse.Namespace) -> int:
         print(f"[ScholarTrace] {exc}；可加 --policy rule 用离线规则基线继续", file=sys.stderr)
         return 2
 
-    context = ToolContext(config, store=store)
+    context = build_context(config, store=store)
     context.llm = llm
     registry = default_registry(context)
     controller = Controller(config=config, registry=registry, llm=llm, budget=budget, store=store)
