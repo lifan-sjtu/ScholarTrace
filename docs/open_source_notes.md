@@ -171,3 +171,28 @@
 
 > 许可证：以上均为 Apache-2.0 / MIT，借鉴思路与词表（Jurgens 2018 词表随 SciCite 以 Apache-2.0 发布）
 > 需在 README/报告中注明来源；不直接拷贝大段代码。
+
+
+## 7. 正面评价检测：SciCite 词表 + OpenScholar 式逐句归因
+
+- SciCite `resources/lexicons.py` 的 `GOOD_ADJ`、`BETTER_SOLUTION`、
+  `COMPARISON_ADJ`、`AMPLIFIERS`、`DOWNTONERS` 是人工可审计的评价词表；
+  我们只借词表，不复制其 BiLSTM 分类器。
+- OpenScholar `insert_attributions_posthoc` 的核心不是“生成后补引用”，
+  而是**逐句判断这句话到底由哪段 passage 支撑**；对应到本任务是
+  “这句夸奖到底指向代表作，还是指向 AMR/RATSQL/整组方法”。
+- PaperQA `GatherEvidence` 的 score/top-n 思路对应我们的候选句排序：
+  先按规则挑出“真正讨论目标论文”的句子，再交给分类器。
+
+落地为 `research/classify.py::positive_evaluation`：
+
+1. 评价词必须靠近代表作线索（方法名/作者年份/标题实词）；
+2. 评价词前 60 字符不能有否定/降格词；
+3. 代表作不能是比较对象或被击败对象（compared with / X outperforms RGAT）；
+4. `such as ... and so on` 的方法列表不能把整组成绩归给代表作；
+5. 区分 `citer_evaluative` / `comparison_positive` / `reported_result` /
+   `weak_evaluative`，弱评价记 positive 但不纳入结论。
+
+不采用 SciCite 的模型部分：其标签是 background/method/result，不含“评价对象”，
+直接套用会把“R-GAT proposes...”误判为 method；也不采用 OpenScholar 的
+“生成后补引用”，因为我们的结论是模板生成，不需要事后补引用。

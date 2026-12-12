@@ -26,6 +26,8 @@ class Evidence(SchemaBase):
     offsets: tuple[int, int] | None = None
     citation_types: list[CitationType] = Field(default_factory=list)
     sentiment: Sentiment = Sentiment.UNKNOWN
+    # 正面评价的细分：citer_evaluative / comparison_positive / reported_result。
+    evaluation_kind: str | None = None
     verification_status: VerificationStatus = VerificationStatus.NOT_CHECKED
     notable_author_ids: list[str] = Field(default_factory=list)
     included: bool = False

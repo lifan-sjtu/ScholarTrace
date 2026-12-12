@@ -27,6 +27,7 @@ from ..research.classify import (
     ambiguous_attribution,
     citation_reference_count,
     classify_quote,
+    positive_evaluation,
     positive_supported,
 )
 from ..research.fulltext import (
@@ -1202,10 +1203,19 @@ class ClassifyCitationTool(_Tool):
             target_cue=target_cue,
             section=evidence.section,
         )
-        # 证据精度守卫：评价词须靠近本代表作线索；并列引用过多时指向不可确认
-        if sentiment == Sentiment.POSITIVE and not positive_supported(quote):
+        # 证据精度守卫：评价词须指向本代表作，且不能被否定/降格。
+        positive, evaluation_kind, evaluation_cue = positive_evaluation(quote, target_title)
+        if sentiment == Sentiment.POSITIVE and not positive:
             sentiment = Sentiment.NEUTRAL
+            evaluation_kind = None
             reason = f"{reason}；正向评价词不在代表作线索附近，降为 neutral"
+        elif positive and sentiment is not Sentiment.POSITIVE:
+            # 规则发现明确评价词但模型给了 neutral：以可审计的词表证据为准，
+            # 同时保留模型原判断，便于人工复核。
+            sentiment = Sentiment.POSITIVE
+            reason = f"{reason}；检测到明确正面评价（{evaluation_kind}：{evaluation_cue}）"
+        elif positive:
+            reason = f"{reason}；正面评价类型：{evaluation_kind}（{evaluation_cue}）"
         if ambiguous_attribution(quote):
             sentiment = Sentiment.NEUTRAL
             reason = f"{reason}；句中并列引用过多，无法确认评价指向本代表作，不纳入正向结论"
@@ -1250,8 +1260,9 @@ class ClassifyCitationTool(_Tool):
             elif evidence.section != "method":
                 adopted = False
                 reason = f"{reason}；缺少方法章节证据，不能确认引用论文采用"
+        strong_positive = positive and evaluation_kind != "weak_evaluative"
         included = (adopted and sentiment is not Sentiment.NEGATIVE) or (
-            sentiment is Sentiment.POSITIVE
+            sentiment is Sentiment.POSITIVE and strong_positive
         )
         return ToolResult(
             tool=self.spec.name,
@@ -1264,6 +1275,7 @@ class ClassifyCitationTool(_Tool):
                         "patch": {
                             "citation_types": [item.value for item in types],
                             "sentiment": sentiment.value,
+                            "evaluation_kind": evaluation_kind if sentiment is Sentiment.POSITIVE else None,
                             "included": included,
                             "reason": f"{reason}（{'纳入实质性正向影响' if included else '不计入正向结论'}）",
                         },

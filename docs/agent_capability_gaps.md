@@ -154,3 +154,33 @@
 `formal-12` 重新运行结果：150 候选、24 全文、20 证据、1 条纳入、6 次身份核验、
 2/3 篇代表作有正文证据。P0-1 已基本解决；P0-2（明确正面评价）仍然为 0，
 TACL 2024 仍然 0 证据，P0-3/P0-4/P0-5 尚未处理。
+
+
+## 7. 正面评价检测（已实现，2026-12-12）
+
+参考 SciCite 的 `GOOD_ADJ`、`BETTER_SOLUTION`、`COMPARISON_ADJ`、
+`AMPLIFIERS`/`DOWNTONERS` 词表，新增 `positive_evaluation()`：
+
+1. **评价对象归属**：评价词必须靠近代表作线索（RGAT/SG-Net/Wang et al. 年份/标题实词）；
+   括号里的并列引用、`such as ... and so on` 的方法列表不算。
+2. **否定/降格**：评价词前 60 字符出现 not/no/hardly/barely/only/slightly 等不算。
+3. **比较对象**：`Compared with RGAT, ... better`、`X outperforms RGAT`、
+   `RGAT is outperformed by X` 都不算正面。
+4. **强度分级**：
+   - `citer_evaluative`：effective/powerful/excellent/robust 等明确评价；
+   - `comparison_positive`：outperform/improve/superior 等比较优势；
+   - `reported_result`：achieved state-of-the-art / best results 等结果转述；
+   - `weak_evaluative`：useful/helpful/good 等弱评价，记 positive 但不纳入结论。
+5. **纳入规则**：只有强正面评价或“直接采用/扩展/复用”才进入实质性正向影响。
+
+在 `formal-11` 的 19 条复核集上重跑：
+
+- 强正面评价：0 条；
+- 弱正面评价：1 条（ev-0004 “intuitively useful”，不纳入）；
+- 方法采用：1 条（LGESQL Dual RGAT，纳入）；
+- 假阳性：0 条。
+
+这说明该样本里确实没有“引用论文明确称赞代表作”的强证据；系统现在能区分
+“弱评价/转述结果/真正评价”，不会再把 “To better model” 或整组方法的成绩
+算成代表作的正面评价。P0-2 的检测能力已补上，但真实语料中的强正面评价仍然稀少，
+需要在更多代表作/候选上验证召回率。

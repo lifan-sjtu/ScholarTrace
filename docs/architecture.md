@@ -70,9 +70,10 @@ citation (citing_paper_id, cited_paper_id)
   仅“对比/理论”或泛泛并列提及不计入。
 - 规则分类 `research/classify.py` 始终可用（离线回退）；`classify_citation`
   优先让同一模型给出分类，失败自动回退规则，两条路径都写 `reason`。
-- 分类之后再过两条精度守卫：`positive_supported`（评价词须在代表作线索 120
-  字符内）与 `ambiguous_attribution`（并列引用 ≥4 篇视为指向不明）；宁可漏，
-  不把“对别的方法的夸奖”记到代表作头上。
+- 分类之后再过精度守卫：`positive_evaluation` 要求评价词指向代表作、未被否定/降格，
+  且代表作不是“被比较/被击败”的对象；`ambiguous_attribution` 处理并列引用过多。
+  正面评价细分为 `citer_evaluative` / `comparison_positive` / `reported_result` /
+  `weak_evaluative`，弱评价记 positive 但不纳入结论。
 - `research/synthesis.py` 在收尾时把证据合成 claim（确定性、编号 claim-NNNN）：
   运行规模、每篇代表作汇总、每条纳入证据、身份核验各一条；无证据的代表作只写
   “本次未定位到”，不写成“没有影响”。`claim_problems` 校验证据编号真实存在。

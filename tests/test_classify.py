@@ -91,3 +91,30 @@ def test_positive_must_be_near_target_cue() -> None:
     assert not positive_supported(
         "AMR is a powerful auxiliary representation (Song et al., 2018; Damonte et al., 2017)."
     )
+
+
+def test_positive_evaluation_distinguishes_kinds() -> None:
+    from scholartrace.research.classify import positive_evaluation
+
+    assert positive_evaluation("RGAT achieves excellent performance on three benchmarks.")[1] == "citer_evaluative"
+    assert positive_evaluation("RGAT outperforms all baselines.")[1] == "comparison_positive"
+    assert positive_evaluation("The authors of SG-Net achieved state-of-the-art results.")[1] == "reported_result"
+
+
+def test_positive_evaluation_rejects_negation_and_comparison_object() -> None:
+    from scholartrace.research.classify import positive_evaluation
+
+    assert not positive_evaluation("RGAT is not effective for this task.")[0]
+    assert not positive_evaluation("Compared with RGAT, our method is better.")[0]
+    assert not positive_evaluation("X outperforms RGAT on all datasets.")[0]
+    assert not positive_evaluation("RGAT is outperformed by X.")[0]
+
+
+def test_positive_evaluation_does_notattribute_praise_to_far_citation() -> None:
+    from scholartrace.research.classify import positive_evaluation
+
+    quote = (
+        "AMR is a powerful auxiliary representation "
+        "(Song et al., 2018; Damonte et al., 2019; Wang et al., 2020d)."
+    )
+    assert not positive_evaluation(quote)[0]

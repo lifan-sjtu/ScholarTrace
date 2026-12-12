@@ -25,6 +25,10 @@
 - `ParseStatus`：pending / parsed / failed
 - `CitationType`：background / theory / method_adoption / dataset_reuse / code_reuse / method_extension / comparison / other
 - `Sentiment`：positive / negative / neutral / mixed / unknown
+- `Evidence.evaluation_kind`：`citer_evaluative`（引用论文明确评价）、
+  `comparison_positive`（outperform/improve/superior 等比较优势）、
+  `reported_result`（achieved state-of-the-art / best results 等结果转述）、
+  `weak_evaluative`（useful/helpful 等弱评价，记 positive 但不纳入结论）
 - `VerificationStatus`：verified / insufficient / fulltext_missing / parse_failed / not_checked
 - `GapType`：author_ambiguity / coverage_insufficient / fulltext_unavailable / reference_ambiguous / semantic_unclear / scholar_unverified / claim_unsupported / other
 - `GapStatus`：open / resolved / exhausted
@@ -53,6 +57,7 @@
   "offsets": [1820, 1881],
   "citation_types": ["method_adoption"],
   "sentiment": "positive",
+  "evaluation_kind": "citer_evaluative",
   "verification_status": "verified",
   "included": true,
   "reason": "正文明确写出采用其对比学习目标"

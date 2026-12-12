@@ -32,6 +32,7 @@ __all__ = [
     "ambiguous_attribution",
     "citation_reference_count",
     "classify_quote",
+    "positive_evaluation",
     "positive_supported",
 ]
 
@@ -377,3 +378,167 @@ def descriptive_citer(quote: str) -> bool:
     """引用论文只是在“介绍/综述/描述”代表作，而不是采用它。"""
 
     return bool(_DESCRIPTIVE_CITER.search(quote))
+
+
+# --- 明确正面评价检测（SciCite/Jurgens 词表 + 评价对象归属） -----------------
+#
+# SciCite 的 GOOD_ADJ / BETTER_SOLUTION / COMPARISON_ADJ / AMPLIFIERS /
+# DOWNTONERS 是人工可审计的评价词表（Apache-2.0，见 data/repos/scicite）。
+# 这里只借词表，不复制其分类器：规则是“评价词必须靠近代表作线索，且不能被
+# 否定/降格，也不能是代表作被比较/被击败的对象”。
+
+_EVAL_GOOD = {
+    "adequate", "advantageous", "appealing", "appropriate", "attractive",
+    "beneficial", "capable", "clean", "clear", "compact", "compelling",
+    "competitive", "comprehensive", "consistent", "convenient", "convincing",
+    "constructive", "correct", "desirable", "distinctive", "efficient",
+    "effective", "elegant", "encouraging", "excellent", "exact", "favourable", "feasible",
+    "flawless", "good", "helpful", "impeccable", "innovative", "insightful",
+    "meaningful", "perfect", "plausible", "powerful", "practical", "preferable",
+    "precise", "promising", "realistic", "reasonable", "reliable", "robust",
+    "satisfactory", "simple", "sound", "successful", "sufficient", "systematic",
+    "tractable", "usable", "useful", "valid", "well-motivated",
+}
+_EVAL_WEAK = {
+    "adequate", "appealing", "appropriate", "attractive", "beneficial",
+    "capable", "clean", "clear", "compact", "competitive", "comprehensive",
+    "consistent", "convenient", "correct", "desirable", "feasible", "good",
+    "helpful", "plausible", "practical", "promising", "reasonable", "simple",
+    "sufficient", "systematic", "useful", "valid",
+}
+_EVAL_BETTER = {
+    "boost", "enhance", "defeat", "improve", "go beyond", "perform better",
+    "outperform", "outweigh", "surpass",
+}
+_EVAL_REPORTED = {
+    "state-of-the-art", "state of the art", "sota", "best",
+    "outperform", "outperforms", "outperformed",
+}
+_EVAL_COMPARISON = {
+    "superior", "better", "best", "stronger", "faster", "greater", "optimal",
+}
+_EVAL_AMPLIFIERS = {
+    "absolutely", "altogether", "completely", "enormously", "entirely",
+    "extremely", "fully", "greatly", "highly", "intensely", "strongly",
+    "thoroughly", "totally", "utterly", "very",
+}
+_EVAL_DOWNTONERS = {
+    "almost", "barely", "hardly", "merely", "mildly", "nearly", "only",
+    "partially", "partly", "practically", "scarcely", "slightly", "somewhat",
+}
+
+_EVAL_CUES = sorted(
+    _EVAL_GOOD | _EVAL_BETTER | _EVAL_REPORTED | _EVAL_COMPARISON,
+    key=len,
+    reverse=True,
+)
+_EVAL_CUE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(item) for item in _EVAL_CUES) + r")\b",
+    re.IGNORECASE,
+)
+_EVAL_NEGATION = re.compile(
+    r"\b(?:not|no|never|hardly|barely|only|slightly|somewhat|merely|partially|"
+    r"mostly|mainly|less|least)\b",
+    re.IGNORECASE,
+)
+_EVAL_COMPARISON_OBJECT = re.compile(
+    r"\b(?:compared with|in contrast to|unlike|whereas)\b[^.]{0,80}$",
+    re.IGNORECASE,
+)
+
+
+def _inside_citation(text: str, position: int) -> bool:
+    """位置是否落在括号/方括号引用列表里（说明它只是并列引用，不是被评价对象）。"""
+
+    window = text[max(0, position - 80) : position]
+    return window.count("(") > window.count(")") or window.count("[") > window.count("]")
+
+
+def positive_evaluation(quote: str, target_title: str = "") -> tuple[bool, str, str]:
+    """判断引用句是否给出“指向本代表作”的明确正面评价。
+
+    返回 ``(是否正面, 评价类型, 命中词)``。评价类型：
+
+    - ``citer_evaluative``：引用论文用 effective/powerful/promising 等词评价代表作；
+    - ``comparison_positive``：outperform/improve/superior 等比较优势；
+    - ``reported_result``：achieved state-of-the-art / best results 等结果转述。
+
+    只有评价词靠近代表作线索、且未被否定/降格时才成立；如果代表作是
+    “被比较/被击败”的对象（compared with X / X outperforms RGAT），不算正面。
+    """
+
+    text = quote.lower()
+    target_positions = [match.start() for match in _TARGET_CUE.finditer(text)]
+    if target_title:
+        for word in re.findall(r"[a-z][a-z-]{3,}", target_title.lower()):
+            if word in _TITLE_STOP:
+                continue
+            target_positions.extend(match.start() for match in re.finditer(rf"\b{re.escape(word)}\b", text))
+    if not target_positions:
+        return False, "", ""
+
+    for match in _EVAL_CUE_RE.finditer(text):
+        cue = match.group(0).strip()
+        cue_start = match.start()
+        before_targets = [position for position in target_positions if position < cue_start]
+        after_targets = [position for position in target_positions if position > cue_start]
+        nearest_before = max(before_targets) if before_targets else None
+        nearest_after = min(after_targets) if after_targets else None
+        # 评价词应靠近“作主语/被评价”的代表作线索；括号里的并列引用不算。
+        near_before = nearest_before is not None and cue_start - nearest_before <= 120
+        near_after = nearest_after is not None and (
+            nearest_after - cue_start <= 40
+            or (nearest_after - cue_start <= 60 and not _inside_citation(text, nearest_after))
+        )
+        if not (near_before or near_after):
+            continue
+        before = text[max(0, cue_start - 60) : cue_start]
+        if _EVAL_NEGATION.search(before):
+            continue
+        # “X outperforms RGAT” / “RGAT is outperformed by X”：代表作是被比较对象
+        if cue in {"outperform", "outperforms", "outperformed", "surpass", "surpasses", "defeat", "defeats", "outweigh"}:
+            if any(position > cue_start for position in target_positions):
+                continue
+            if re.search(r"\b(?:is|are|was|were)\s+(?:outperformed|defeated|surpassed)\b", text):
+                continue
+        # “compared with RGAT, our method is better”：代表作只是比较基准
+        comparison_object = False
+        for position in target_positions:
+            if position < cue_start and _EVAL_COMPARISON_OBJECT.search(text[max(0, position - 100) : position]):
+                comparison_object = True
+                break
+        if comparison_object:
+            continue
+        # “To better model ...”里的 better 是目的状语，不是评价；
+        # 只有 better than / better performance 等比较结构才算。
+        if cue in {"better", "best", "stronger", "faster", "greater"}:
+            after = text[match.end() : match.end() + 40]
+            if not re.search(r"\b(than|performance|results?|accuracy|f1|bleu)\b", after):
+                continue
+        # “such as ASGCN, CDT, R-GAT and so on”是整组方法的成绩，不能归给 RGAT。
+        in_method_list = False
+        for list_match in re.finditer(
+            r"\b(?:such as|including)\b[^.]{0,160}?(?:and so on|etc\.?)", text, re.IGNORECASE
+        ):
+            if any(list_match.start() <= position <= list_match.end() for position in target_positions):
+                in_method_list = True
+                break
+        if in_method_list:
+            continue
+
+        if cue in _EVAL_WEAK:
+            kind = "weak_evaluative"
+        elif re.search(r"state[- ]of[- ]the[- ]art|\bsota\b|\bbest\b", cue):
+            kind = "reported_result"
+        elif re.search(r"outperform|surpass|improve|enhance|boost|better|superior|stronger|faster", cue):
+            kind = "comparison_positive"
+        else:
+            kind = "citer_evaluative"
+        return True, kind, cue
+    return False, "", ""
+
+
+def positive_supported(quote: str, window: int = 120) -> bool:
+    """兼容旧接口：评价词是否指向本代表作（详见 positive_evaluation）。"""
+
+    return positive_evaluation(quote)[0]

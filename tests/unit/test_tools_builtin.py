@@ -303,3 +303,23 @@ def test_classify_citation_keeps_method_section_dual_rgat() -> None:
     patch = result.data["updates"][0]["patch"]
     assert patch["included"] is True
     assert "method_adoption" in patch["citation_types"] or "method_extension" in patch["citation_types"]
+
+
+def test_classify_citation_includes_strong_positive_evaluation() -> None:
+    registry = default_registry(SimpleNamespace())
+    evidence = _evidence(quote="RGAT achieves excellent performance on three benchmarks.")
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[evidence]))
+    patch = result.data["updates"][0]["patch"]
+    assert patch["sentiment"] == "positive"
+    assert patch["evaluation_kind"] == "citer_evaluative"
+    assert patch["included"] is True
+
+
+def test_classify_citation_keeps_weak_evaluation_out_of_conclusion() -> None:
+    registry = default_registry(SimpleNamespace())
+    evidence = _evidence(quote="RGAT is a useful model for ABSA.")
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[evidence]))
+    patch = result.data["updates"][0]["patch"]
+    assert patch["sentiment"] == "positive"
+    assert patch["evaluation_kind"] == "weak_evaluative"
+    assert patch["included"] is False

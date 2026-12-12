@@ -103,13 +103,28 @@ def build_claims(
             1 for item in included if any(ctype.value in ADOPTIVE_TYPES for ctype in item.citation_types)
         )
         positive = sum(1 for item in included if item.sentiment is Sentiment.POSITIVE)
+        positive_citer = sum(
+            1 for item in included if item.evaluation_kind == "citer_evaluative"
+        )
+        positive_comparison = sum(
+            1 for item in included if item.evaluation_kind == "comparison_positive"
+        )
+        positive_reported = sum(
+            1 for item in included if item.evaluation_kind == "reported_result"
+        )
         distribution = "、".join(f"{name}×{count}" for name, count in type_counts.most_common())
+        positive_detail = (
+            f"（引用论文评价 {positive_citer}、比较优势 {positive_comparison}、"
+            f"转述代表作结果 {positive_reported}）"
+            if positive
+            else ""
+        )
         add(
             (
                 f"代表作《{paper.title}》（{paper.year or '年份未知'}）在已核验全文中共有 "
                 f"{len(paper_evidence)} 条引用证据：分类为方法采用/扩展/复用 {adoptive} 条"
-                f"（其中确认指向本代表作并纳入 {included_adoptive} 条）、明确正面评价 {positive} 条，"
-                f"共 {len(included)} 条纳入实质性正向影响；引用用途分布：{distribution}。"
+                f"（其中确认指向本代表作并纳入 {included_adoptive} 条）、明确正面评价 {positive} 条"
+                f"{positive_detail}，共 {len(included)} 条纳入实质性正向影响；引用用途分布：{distribution}。"
             ),
             [item.evidence_id for item in paper_evidence],
             VerificationStatus.VERIFIED,
