@@ -368,7 +368,7 @@ def agent_role(quote: str) -> str:
 _DESCRIPTIVE_CITER = re.compile(
     r"\b(?:we|this paper|this survey|this subsection)\b[^.]{0,50}"
     r"\b(?:introduce|introduces|review|reviews|describe|describes|discuss|discusses|"
-    r"summarize|summarizes|present|presents)\b",
+    r"summarize|summarizes)\b",
     re.IGNORECASE,
 )
 
