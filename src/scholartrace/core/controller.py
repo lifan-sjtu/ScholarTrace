@@ -1,0 +1,530 @@
+"""主控循环（TASK.md §8 伪代码的显式实现）。
+
+程序负责：校验决策、执行工具、扣预算、写日志、保存 checkpoint。
+模型只负责“提议下一步”，永远不能直接修改已核验事实。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..config import Config
+from ..llm.base import LLMClient, LLMError
+from ..schemas import (
+    ActionName,
+    Author,
+    Citation,
+    Claim,
+    Decision,
+    Document,
+    Evidence,
+    EvidenceGap,
+    GapStatus,
+    Paper,
+    ScholarVerification,
+    WorkflowStage,
+)
+from ..storage.artifacts import RunStore
+from ..tools.base import ToolRegistry, ToolResult
+from .budget import Budget
+from .state import ResearchState
+
+# 每个集合对应的实体类与主键字段；新增实体时在此登记。
+_COLLECTIONS: tuple[tuple[str, type, str], ...] = (
+    ("authors", Author, "author_id"),
+    ("representative_papers", Paper, "paper_id"),
+    ("candidate_citations", Citation, "citation_id"),
+    ("documents", Document, "document_id"),
+    ("evidence", Evidence, "evidence_id"),
+    ("verifications", ScholarVerification, "author_id"),
+    ("gaps", EvidenceGap, "gap_id"),
+    ("claims", Claim, "claim_id"),
+)
+
+
+class InvalidDecision(ValueError):
+    """模型输出不合法（未知工具、阶段不允许、参数缺失）。"""
+
+
+# 分阶段步数上限：单阶段被模型/策略反复调用时，强制推进而不是吃光全局预算。
+DEFAULT_STAGE_LIMITS: dict[str, int] = {
+    "author_disambiguation": 8,
+    "representative_selection": 10,
+    "citation_discovery": 45,
+    "fulltext_acquisition": 50,
+    "citation_analysis": 75,
+    "synthesis": 15,
+    "reporting": 10,
+}
+
+_STAGE_ORDER: tuple[WorkflowStage, ...] = (
+    WorkflowStage.INPUT,
+    WorkflowStage.AUTHOR_DISAMBIGUATION,
+    WorkflowStage.REPRESENTATIVE_SELECTION,
+    WorkflowStage.CITATION_DISCOVERY,
+    WorkflowStage.FULLTEXT_ACQUISITION,
+    WorkflowStage.CITATION_ANALYSIS,
+    WorkflowStage.SYNTHESIS,
+    WorkflowStage.REPORTING,
+)
+
+
+class Controller:
+    def __init__(
+        self,
+        *,
+        config: Config,
+        registry: ToolRegistry,
+        llm: LLMClient,
+        budget: Budget | None = None,
+        store: RunStore | None = None,
+    ) -> None:
+        self.config = config
+        self.registry = registry
+        self.llm = llm
+        self.budget = budget or Budget(config.run.budget)
+        self.store = store
+        self._last_observation: dict[str, Any] = {}
+        self._last_decision: dict[str, Any] = {}
+        self._last_pending_pairs: list[dict[str, Any]] = []
+        self._stage_used: dict[str, int] = {}
+        from ..llm.policy import HeuristicPolicy
+
+        self._policy = HeuristicPolicy(config)
+
+    def _enforce_stage_budget(self, state: ResearchState, step: int) -> bool:
+        """当前阶段步数超限时，记录一条决策并强制进入下一阶段。"""
+
+        limits = {**DEFAULT_STAGE_LIMITS, **{str(k): int(v) for k, v in self.config.run.stage_limits.items()}}
+        current = state.stage.value
+        limit = limits.get(current)
+        used = self._stage_used.get(current, 0)
+        if not limit or used < limit:
+            return False
+        index = _STAGE_ORDER.index(state.stage) if state.stage in _STAGE_ORDER else -1
+        if index < 0 or index + 1 >= len(_STAGE_ORDER):
+            return False
+        following = _STAGE_ORDER[index + 1]
+        decision = Decision(
+            decision_id=f"d{step:04d}",
+            step=step,
+            stage=state.stage,
+            action="advance_stage",
+            arguments={"from": current, "to": following.value},
+            reason=(
+                f"阶段 {current} 已用 {used} 步（上限 {limit}），强制推进到 {following.value}，"
+                "避免单阶段耗尽全局预算"
+            ),
+            budget_before=self.budget.snapshot(),
+            budget_after=self.budget.snapshot(),
+        )
+        state.decisions.append(decision)
+        if self.store is not None:
+            self.store.append_jsonl("decision_log.jsonl", decision)
+        state.stage = following
+        self._last_observation = {
+            "tool": "advance_stage",
+            "ok": True,
+            "data": {"from": current, "to": following.value},
+        }
+        self._last_decision = {"action": "advance_stage", "arguments": decision.arguments}
+        return True
+
+    # ---- 主循环 ---------------------------------------------------------
+
+    def run(self, state: ResearchState) -> ResearchState:
+        failures = 0
+        no_op_streak = 0
+        while not state.finished and self.budget.available():
+            self.budget.start_step()
+            step = self.budget.used.steps - 1
+            before = self.budget.snapshot()
+
+            if self._enforce_stage_budget(state, step):
+                continue
+            actions = self.registry.schemas(state.stage)
+            context = self._context(state, actions)
+            self.budget.consume_llm()
+
+            try:
+                raw = self.llm.decide(context, actions)
+                decision = self._validate(raw, state, step)
+            except LLMError as exc:
+                state.finished = True
+                state.stop_reason = f"llm_error: {exc}"
+                break
+            except InvalidDecision as exc:
+                failures += 1
+                self.budget.record_retry()
+                if failures >= self.config.run.budget.max_retries:
+                    state.finished = True
+                    state.stop_reason = f"invalid_model_output: {exc}"
+                continue
+
+            spec = self.registry.get(decision.action)
+            if spec is not None and spec.spec.search:
+                self.budget.consume_search()
+
+            result = self.registry.execute(decision.action, decision.arguments, state)
+            self._last_observation = {
+                "tool": result.tool,
+                "ok": result.ok,
+                "error": result.error,
+                "data": _trim_observation(result.data),
+            }
+            decision.budget_before = before
+            decision.budget_after = self.budget.snapshot()
+            decision.result_id = f"obs-{step:04d}"
+            self._stage_used[decision.stage.value if decision.stage else state.stage.value] = (
+                self._stage_used.get(decision.stage.value if decision.stage else state.stage.value, 0) + 1
+            )
+            state.decisions.append(decision)
+            self._last_decision = {"action": decision.action, "arguments": decision.arguments}
+
+            progressed = self._apply(state, decision, result)
+            self._log(state, decision, result)
+
+            if isinstance(result.data, dict) and result.data.get("no_op"):
+                no_op_streak += 1
+                if no_op_streak >= 8:
+                    state.finished = True
+                    state.stop_reason = "stagnation: 连续 8 步调用均被幂等跳过，模型陷入重复"
+            else:
+                no_op_streak = 0
+
+            if not result.ok:
+                progressed = False
+            if decision.action == ActionName.FINISH.value or state.finished:
+                break
+            if progressed:
+                # 只有真正产生新进展才清零，避免“失败→重试→失败”被误判为正常。
+                failures = 0
+            else:
+                failures += 1
+                if failures >= self.config.run.budget.max_retries:
+                    state.finished = True
+                    state.stop_reason = f"no_progress: {result.error or decision.action}"
+            if self.store is not None:
+                self.store.save_checkpoint(state, self.budget.snapshot())
+
+        if not state.finished:
+            state.stop_reason = state.stop_reason or "budget_exhausted"
+        return state
+
+    def _recommend(
+        self, state: ResearchState, actions: list[dict[str, Any]], context: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """用确定性策略给出下一步建议；模型优先执行，偏离时需说明理由。"""
+
+        try:
+            recommendation = self._policy.decide(context, actions)
+        except Exception:  # noqa: BLE001 - 建议只是辅助信息，失败不应影响主循环
+            return None
+        if not isinstance(recommendation, dict):
+            return None
+        return {
+            "action": recommendation.get("action"),
+            "arguments": recommendation.get("arguments") or {},
+            "reason": recommendation.get("reason") or "",
+        }
+
+    def _context(self, state: ResearchState, actions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """给模型/策略看到的精简状态：集合计数 + 有限摘要 + 最近一次观察。"""
+
+        pending = state.pending_pairs()[:15]
+        self._last_pending_pairs = pending
+        context = {
+            "state": state.summary(),
+            "remaining_budget": self.budget.remaining(),
+            "target": self.config.target.model_dump(mode="json"),
+            "authors": [
+                {
+                    "author_id": author.author_id,
+                    "name": author.name,
+                    "identity_status": author.identity_status.value,
+                }
+                for author in state.authors
+            ],
+            "papers": [
+                {
+                    "paper_id": paper.paper_id,
+                    "title": paper.title,
+                    "year": paper.year,
+                    "citation_count": paper.citation_count,
+                }
+                for paper in state.representative_papers
+            ],
+            "documents": [
+                {
+                    "document_id": doc.document_id,
+                    "paper_id": doc.paper_id,
+                    "parse_status": doc.parse_status.value,
+                }
+                for doc in state.documents
+            ],
+            "papers_without_citations": [
+                {"paper_id": paper.paper_id, "title": paper.title}
+                for paper in state.representative_papers
+                if not any(cite.cited_paper_id == paper.paper_id for cite in state.candidate_citations)
+            ],
+            "citations_total": len(state.candidate_citations),
+            "citations": [
+                {
+                    "citation_id": cite.citation_id,
+                    "cited_paper_id": cite.cited_paper_id,
+                    "citing_paper_id": cite.citing_paper_id,
+                    "reference_marker": cite.reference_marker,
+                }
+                for cite in self._relevant_citations(state)
+            ],
+            "evidence": [
+                {
+                    "evidence_id": item.evidence_id,
+                    "citation_id": item.citation_id,
+                    "page": item.page,
+                    "citation_types": [value.value for value in item.citation_types],
+                    "sentiment": item.sentiment.value,
+                    "included": item.included,
+                    "reason": item.reason,
+                }
+                for item in state.evidence[-12:]
+            ],
+            "claims": [{"claim_id": claim.claim_id, "text": claim.text} for claim in state.claims],
+            "pending_pairs": pending,
+            "last_observation": self._last_observation,
+            "last_decision": self._last_decision,
+            "next_step_hint": self._next_step_hint(),
+        }
+        # 借鉴 paper-qa 的 EnvironmentState.status：每步给一行确定计数，便于模型判断“还差多少”。
+        open_gaps = sum(1 for gap in state.gaps if gap.status == GapStatus.OPEN)
+        classified = sum(1 for item in state.evidence if item.reason)
+        context["status"] = (
+            f"Status: papers={len(state.representative_papers)} | "
+            f"candidates={len(state.candidate_citations)} | documents={len(state.documents)} | "
+            f"evidence={len(state.evidence)} | classified={classified} | "
+            f"claims={len(state.claims)} | open_gaps={open_gaps}"
+        )
+        if actions is not None:
+            context["recommended_action"] = self._recommend(state, actions, context)
+        return context
+
+    @staticmethod
+    def _relevant_citations(state: ResearchState) -> list[Any]:
+        """只保留与当前工作队列/已定位证据相关的引用，避免 150 条候选淹没模型。"""
+
+        pending = {(pair["document_id"], pair["cited_paper_id"]) for pair in state.pending_pairs()}
+        indexed_docs = {doc.document_id: doc.paper_id for doc in state.documents}
+        evidence_keys = set()
+        by_id = {cite.citation_id: cite for cite in state.candidate_citations}
+        for evidence in state.evidence:
+            cite = by_id.get(evidence.citation_id)
+            if cite is not None:
+                evidence_keys.add((evidence.document_id, cite.cited_paper_id))
+        selected = []
+        for cite in state.candidate_citations:
+            key = next(
+                (
+                    (doc_id, doc_paper)
+                    for doc_id, doc_paper in indexed_docs.items()
+                    if doc_paper == cite.citing_paper_id
+                ),
+                None,
+            )
+            if key is not None and (key[0], cite.cited_paper_id) in pending | evidence_keys:
+                selected.append(cite)
+        selected_ids = {id(cite) for cite in selected}
+        for cite in state.candidate_citations:
+            if len(selected) >= 40:
+                break
+            if id(cite) not in selected_ids:
+                selected.append(cite)
+                selected_ids.add(id(cite))
+        return selected[:40]
+
+    def _next_step_hint(self) -> str:
+        """针对常见停滞给出确定性提示，避免模型重复同一次成功调用。"""
+
+        action = str(self._last_decision.get("action") or "")
+        observation = self._last_observation.get("data") or {}
+        if action == "search_author" and observation.get("candidates"):
+            best = observation["candidates"][0]
+            return (
+                f"上一步 search_author 已返回候选，禁止再次调用 search_author；"
+                f"请调用 verify_author，author_id={best.get('author_id')}（name_score={best.get('name_score')}，"
+                f"institution_match={best.get('institution_match')}）"
+            )
+        if action == "select_papers" and observation.get("papers"):
+            return "代表作已选定（见 last_observation.papers），禁止重复 select_papers；下一步 collect_citations。"
+        if action == "search_publications":
+            return "作品列表已返回，禁止重复 search_publications；下一步 select_papers 选代表作。"
+        if action == "collect_citations":
+            remaining = observation.get("remaining_papers") or []
+            if remaining:
+                first = remaining[0]
+                return (
+                    f"还有 {len(remaining)} 篇代表作未收集引用；下一步 collect_citations，"
+                    f"paper_id={first.get('paper_id')}（{str(first.get('title') or '')[:40]}），"
+                    f"禁止对已收集论文重复 collect_citations。"
+                )
+            citing = sorted(
+                {
+                    str(item.get("citing_paper_id"))
+                    for item in observation.get("candidate_citations") or []
+                    if item.get("citing_paper_id")
+                }
+            )
+            example = citing[0] if citing else "openalex:W..."
+            return (
+                "候选引用已收集完成；下一步对候选引用中的 citing_paper_id 调 find_open_version"
+                f"（例如 paper_id={example}），禁止传代表作 id。"
+            )
+        if action == "find_open_version" and observation.get("documents"):
+            return "全文已解析，禁止重复 find_open_version；下一步 locate_citation（数字引用先 match_reference）。"
+        if action == "match_reference" and observation.get("reference_marker"):
+            return f"参考文献编号已匹配为 {observation['reference_marker']}；下一步先用该 reference_marker 调 locate_citation。"
+        if observation.get("no_op"):
+            pairs = self._last_pending_pairs
+            first = pairs[0] if pairs else {}
+            tail = (
+                f"；下一步处理 pending_pairs 第一项：document_id={first.get('document_id')}、"
+                f"cited_paper_id={first.get('cited_paper_id')}（先 locate_citation）"
+                if first
+                else ""
+            )
+            return f"上一步 {action} 返回 no_op（{observation.get('message') or ''}），该目标无需重复，禁止再次调用{tail}。"
+        pairs = self._last_pending_pairs
+        if pairs:
+            first = pairs[0]
+            return (
+                f"尚未处理的引用组合：document_id={first.get('document_id')}，"
+                f"paper_id={first.get('cited_paper_id')}（{first.get('cited_title')}）；"
+                "先 match_reference（数字引用样式）或直接 locate_citation，禁止重复已完成的组合。"
+            )
+        return ""
+
+    # ---- 校验与执行 -----------------------------------------------------
+
+    def _validate(self, raw: Any, state: ResearchState, step: int) -> Decision:
+        if not isinstance(raw, dict):
+            raise InvalidDecision("模型输出必须是 JSON 对象")
+        action = str(raw.get("action") or "").strip()
+        if not action:
+            raise InvalidDecision("缺少 action")
+        spec = self.registry.get(action)
+        if spec is None:
+            raise InvalidDecision(f"未知工具：{action}")
+        if state.stage not in spec.spec.stages:
+            raise InvalidDecision(f"阶段 {state.stage.value} 不允许工具 {action}")
+
+        arguments = raw.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            raise InvalidDecision("arguments 必须是对象")
+        missing = [key for key in spec.spec.input_schema.get("required", []) if key not in arguments]
+        if missing:
+            raise InvalidDecision(f"缺少必填参数：{missing}")
+
+        return Decision(
+            decision_id=f"d{step:04d}",
+            step=step,
+            stage=state.stage,
+            action=action,
+            arguments=arguments,
+            reason=str(raw.get("reason") or ""),
+            expected_result=raw.get("expected_result"),
+        )
+
+    def _apply(self, state: ResearchState, decision: Decision, result: ToolResult) -> bool:
+        """把工具观察合并进状态；返回是否产生集合增长/阶段变化。"""
+
+        data = result.data if isinstance(result.data, dict) else {}
+        if data.get("no_op"):
+            # 工具幂等跳过（已下载/已定位/已分类）：模型已收到“无需重复”，不算无进展。
+            return True
+        if decision.action == ActionName.FINISH.value or data.get("finished"):
+            state.finished = True
+            state.stop_reason = str(
+                data.get("reason") or decision.arguments.get("reason") or decision.reason or "finish"
+            )
+            return True
+
+        before = state.fingerprint()
+        for field_name, model, id_attr in _COLLECTIONS:
+            if field_name in data:
+                self._extend(getattr(state, field_name), data[field_name], model, id_attr)
+
+        updated = self._apply_updates(state, data.get("updates") or [])
+
+        next_stage = data.get("next_stage")
+        if next_stage:
+            state.stage = WorkflowStage(next_stage)
+        return updated or state.fingerprint() != before
+
+    def _apply_updates(self, state: ResearchState, updates: list[Any]) -> bool:
+        """按 data["updates"] 对既有实体做受控 patch；patch 必须通过原模型校验。"""
+
+        models = {name: model for name, model, _ in _COLLECTIONS}
+        id_fields = {name: id_attr for name, _, id_attr in _COLLECTIONS}
+        applied = False
+        for item in updates:
+            if not isinstance(item, dict):
+                continue
+            collection = str(item.get("collection") or "")
+            if collection not in models:
+                continue
+            model = models[collection]
+            ident = str(item.get("id") or "")
+            patch = item.get("patch") or {}
+            if not isinstance(patch, dict) or not patch:
+                continue
+            id_attr = id_fields[collection]
+            target = getattr(state, collection)
+            for index, existing in enumerate(target):
+                if getattr(existing, id_attr) != ident:
+                    continue
+                payload = {**existing.model_dump(mode="json"), **patch}
+                target[index] = model.model_validate(payload)
+                applied = True
+                break
+        return applied
+
+    @staticmethod
+    def _extend(target: list[Any], items: Any, model: type, id_attr: str) -> None:
+        if not items:
+            return
+        existing = {getattr(item, id_attr) for item in target}
+        for item in items:
+            obj = item if isinstance(item, model) else model.model_validate(item)
+            key = getattr(obj, id_attr)
+            if key in existing:
+                continue
+            target.append(obj)
+            existing.add(key)
+
+    def _log(self, state: ResearchState, decision: Decision, result: ToolResult) -> None:
+        if self.store is None:
+            return
+        self.store.append_jsonl("decision_log.jsonl", decision)
+        self.store.append_jsonl(
+            "tool_calls.jsonl",
+            {
+                "decision_id": decision.decision_id,
+                "step": decision.step,
+                "tool": decision.action,
+                "arguments": decision.arguments,
+                "ok": result.ok,
+                "error": result.error,
+                "result_id": decision.result_id,
+                "data": _trim_observation(result.data),
+            },
+        )
+
+
+def _trim_observation(data: Any, *, budget: int = 4000) -> Any:
+    """最近观察截断到可放进提示词的大小（JSON 字符串长度近似）。"""
+
+    import json
+
+    text = json.dumps(data, ensure_ascii=False, default=str)
+    if len(text) <= budget:
+        return data
+    return {"truncated": True, "preview": text[:budget]}

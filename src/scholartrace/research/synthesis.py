@@ -1,0 +1,178 @@
+"""Claim 合成：把已核验证据组织成“可回查”的中文结论。
+
+设计原则（TASK.md §9 / 课程指导）：
+- 只使用 ``verification_status == verified`` 的证据；
+- 每条结论都带 evidence_ids，报告里可以逐条点回原文；
+- 没有证据的代表作只写“本次未定位到可核验证据”，不能写成“没有影响”；
+- 文本只陈述计数与证据原话，不替作者下“重要/有影响力”的整体判断。
+
+本模块是确定性的（不调用模型），因此同一份 evidence.json 总能得到同一组
+claims；模型通过 ``add_claim`` 工具补充的结论保留在 state.claims 中，不会被
+覆盖。
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from ..core.state import ResearchState
+from ..schemas import Claim, Evidence, VerificationStatus
+
+# 被视为“采用/复用/扩展”的引用用途（用于区分“背景提及”）
+ADOPTIVE_TYPES = {
+    "method_adoption",
+    "method_extension",
+    "dataset_reuse",
+    "code_reuse",
+}
+
+MAX_QUOTE = 180
+
+
+def _verified(evidence: list[Evidence]) -> list[Evidence]:
+    return [item for item in evidence if item.verification_status is VerificationStatus.VERIFIED]
+
+
+def _citing_label(state: ResearchState, evidence: Evidence, titles: dict[str, str]) -> str:
+    for cite in state.candidate_citations:
+        if cite.citation_id == evidence.citation_id:
+            title = titles.get(cite.citing_paper_id)
+            if title:
+                return f"《{title}》"
+            return cite.citing_paper_id
+    return "未知引用文献"
+
+
+def build_claims(
+    state: ResearchState,
+    citing_titles: dict[str, str] | None = None,
+) -> list[Claim]:
+    """生成确定性结论列表（编号 claim-0001 起，顺序稳定）。"""
+
+    titles = citing_titles or {}
+    claims: list[Claim] = []
+    verified = _verified(state.evidence)
+
+    def add(text: str, evidence_ids: list[str], status: VerificationStatus) -> None:
+        claims.append(
+            Claim(
+                claim_id=f"claim-{len(claims) + 1:04d}",
+                text=text,
+                evidence_ids=list(dict.fromkeys(evidence_ids)),
+                verification_status=status,
+            )
+        )
+
+    # 1) 运行规模：只挂已核验证据，避免“结论引用了未核验证据”
+    add(
+        (
+            f"本次运行以 {len(state.representative_papers)} 篇代表性论文为起点，"
+            f"收集候选引用 {len(state.candidate_citations)} 条，获取全文 {len(state.documents)} 篇，"
+            f"定位正文证据 {len(state.evidence)} 条（其中已核验 {len(verified)} 条）；"
+            "未获取全文或未定位到原文的引用不纳入结论。"
+        ),
+        [item.evidence_id for item in verified],
+        VerificationStatus.VERIFIED if verified else VerificationStatus.NOT_CHECKED,
+    )
+
+    cites = {cite.citation_id: cite for cite in state.candidate_citations}
+
+    # 2) 每篇代表作一条汇总结论
+    for paper in state.representative_papers:
+        paper_evidence = [
+            item
+            for item in verified
+            if (cite := cites.get(item.citation_id)) is not None and cite.cited_paper_id == paper.paper_id
+        ]
+        if not paper_evidence:
+            add(
+                (
+                    f"代表作《{paper.title}》（{paper.year or '年份未知'}）本次未定位到可核验的正文引用证据，"
+                    "因此不对其后续影响下结论（未发现不等于不存在）。"
+                ),
+                [],
+                VerificationStatus.NOT_CHECKED,
+            )
+            continue
+        type_counts = Counter(ctype.value for item in paper_evidence for ctype in item.citation_types)
+        adoptive = sum(
+            1 for item in paper_evidence if any(ctype.value in ADOPTIVE_TYPES for ctype in item.citation_types)
+        )
+        positive = sum(1 for item in paper_evidence if item.included)
+        distribution = "、".join(f"{name}×{count}" for name, count in type_counts.most_common())
+        add(
+            (
+                f"代表作《{paper.title}》（{paper.year or '年份未知'}）在已核验全文中共有 "
+                f"{len(paper_evidence)} 条引用证据，其中方法采用/扩展/复用 {adoptive} 条、"
+                f"正面评价 {positive} 条；引用用途分布：{distribution}。"
+            ),
+            [item.evidence_id for item in paper_evidence],
+            VerificationStatus.VERIFIED,
+        )
+
+    # 3) 每条“纳入正向结论”的证据单独成句，便于逐句回查
+    for item in verified:
+        if not item.included:
+            continue
+        types = "、".join(ctype.value for ctype in item.citation_types) or "用途未知"
+        quote = item.quote.strip().replace("\n", " ")
+        if len(quote) > MAX_QUOTE:
+            quote = quote[:MAX_QUOTE] + "…"
+        location = f"第 {item.page} 页" if item.page else "位置未知"
+        add(
+            (
+                f"{_citing_label(state, item, titles)}在正文（{location}）以「{types}」方式引用代表作："
+                f"『{quote}』"
+            ),
+            [item.evidence_id],
+            VerificationStatus.VERIFIED,
+        )
+
+    # 4) 身份核验结论：证据能对上就挂证据，对不上就注明待人工确认
+    for record in state.verifications:
+        related = [item.evidence_id for item in verified if record.author_id in item.notable_author_ids]
+        tail = (
+            f"；与其引用证据的对应关系：{'、'.join(related)}。"
+            if related
+            else "；其引用证据与身份的对应关系待人工确认。"
+        )
+        if record.status is VerificationStatus.VERIFIED:
+            add(
+                (
+                    f"引用者 {record.author_id} 的身份已核验：{record.title_or_award or '（未提取到头衔）'}"
+                    f"（{record.organization or '机构未知'}），来源：{record.official_url}{tail}"
+                ),
+                related,
+                VerificationStatus.VERIFIED,
+            )
+        else:
+            add(
+                (
+                    f"引用者 {record.author_id} 的身份未能核验（{record.organization or '机构未知'}），"
+                    f"本次不作为“知名学者”依据{tail}"
+                ),
+                related,
+                VerificationStatus.INSUFFICIENT,
+            )
+
+    return claims
+
+
+def claim_problems(claims: list[Claim], evidence: list[Evidence]) -> list[str]:
+    """校验结论引用的证据编号是否都存在；返回人类可读的问题列表。"""
+
+    known = {item.evidence_id for item in evidence}
+    problems: list[str] = []
+    for claim in claims:
+        missing = [evidence_id for evidence_id in claim.evidence_ids if evidence_id not in known]
+        if missing:
+            problems.append(f"{claim.claim_id} 引用了不存在的证据：{', '.join(missing)}")
+    return problems
+
+
+def ensure_claims(state: ResearchState, citing_titles: dict[str, str] | None = None) -> list[Claim]:
+    """没有结论时补一份确定性结论；已有结论（如模型 add_claim）则保持不动。"""
+
+    if not state.claims and state.evidence:
+        state.claims = build_claims(state, citing_titles)
+    return state.claims

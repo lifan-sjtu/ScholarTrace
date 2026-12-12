@@ -1,0 +1,99 @@
+"""中文 HTML 报告渲染。
+
+原则（TASK.md §9）：
+- 报告只依据 verification_status == verified 的证据；
+- 结论必须带证据编号，证据必须带短引与原文位置；
+- 未核验/未知项在“缺口”一节如实列出，不进入结论。
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from ..core.state import ResearchState
+from ..research.synthesis import build_claims as _build_claims  # noqa: F401
+from ..schemas import Claim, CoverageSummary, VerificationStatus
+
+TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
+
+
+def render_report(
+    state: ResearchState,
+    *,
+    generated_at: str | None = None,
+    scope: dict | None = None,
+    documents_by_id: dict | None = None,
+    citations_by_id: dict | None = None,
+) -> str:
+    env = Environment(
+        loader=FileSystemLoader(str(TEMPLATE_DIR)),
+        autoescape=select_autoescape(["html", "xml"]),
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    template = env.get_template("report.html.j2")
+
+    verified = [item for item in state.evidence if item.verification_status.value == "verified"]
+    citation_types = Counter(ctype.value for item in verified for ctype in item.citation_types)
+    sentiments = Counter(item.sentiment.value for item in verified)
+
+    return template.render(
+        state=state,
+        verified=verified,
+        citation_types=citation_types.most_common(),
+        sentiments=sentiments.most_common(),
+        generated_at=generated_at or datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S%z"),
+        scope=scope or {},
+        documents_by_id=documents_by_id or {},
+        citations_by_id=citations_by_id or {},
+    )
+
+
+def build_coverage(state: ResearchState) -> CoverageSummary:
+    """覆盖率指标：全部是真实计数，分母为 0 时留空。"""
+
+    candidates = len(state.candidate_citations)
+    documents = len(state.documents)
+    evidence = len(state.evidence)
+    verified = sum(1 for item in state.evidence if item.verification_status is VerificationStatus.VERIFIED)
+    positive = sum(1 for item in state.evidence if item.included)
+    claims = len(state.claims)
+    supported = sum(1 for claim in state.claims if claim.evidence_ids)
+    cited_ids = {
+        cite.cited_paper_id
+        for cite in state.candidate_citations
+        if any(item.citation_id == cite.citation_id for item in state.evidence)
+    }
+    return CoverageSummary(
+        metrics={
+            "candidate_citations": float(candidates),
+            "documents_downloaded": float(documents),
+            "evidence_total": float(evidence),
+            "evidence_verified": float(verified),
+            "positive_evidence": float(positive),
+            "claims_total": float(claims),
+            "claims_supported": float(supported),
+            "papers_with_evidence": float(len(cited_ids)),
+            "fulltext_coverage": round(documents / candidates, 4) if candidates else None,
+            "evidence_per_document": round(verified / documents, 4) if documents else None,
+            "positive_share": round(positive / evidence, 4) if evidence else None,
+            "claim_evidence_ratio": round(supported / claims, 4) if claims else None,
+            "paper_coverage": round(len(cited_ids) / len(state.representative_papers), 4)
+            if state.representative_papers
+            else None,
+        },
+        notes=(
+            "计数来自本次运行产物；分母为 0 的指标留空，不以 0 代替未知（TASK.md §12）。"
+            "claims_supported 指至少挂了一条证据编号的结论数。"
+        ),
+    )
+
+
+def build_claims(state: ResearchState, citing_titles: dict[str, str] | None = None) -> list[Claim]:
+    """兼容入口：Claim 合成逻辑在 research/synthesis.py（报告只读已核验证据）。"""
+
+    return _build_claims(state, citing_titles)

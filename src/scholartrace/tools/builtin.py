@@ -1,0 +1,1504 @@
+"""内置工具：把 TASK.md §8 的缺口—行动表接到真实数据源上。
+
+设计：
+- 工具通过 ``ToolContext`` 共享数据源、缓存与输出目录；
+- 工具只返回“观察”（data），由控制器校验后合并进状态；
+- 需要修改既有实体（分类、核验、撤回）时使用 data["updates"]，控制器负责
+  以 patch 方式应用，工具不直接改状态；
+- 没有工具上下文时退化为“不可用”，仍然产出可审计的失败结果。
+"""
+
+from __future__ import annotations
+
+import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any
+
+from ..research.author_resolution import build_author, matches_institution, name_score, normalise
+from ..research.citations import collect_candidate_citations
+from ..llm.base import LLMError
+from ..llm.client import RuleBasedLLM
+from ..research.classify import ambiguous_attribution, classify_quote, positive_supported
+from ..research.fulltext import (
+    PageText,
+    citation_needles,
+    download_pdf,
+    extract_pages,
+    find_mentions,
+    open_access_pdf,
+)
+from ..research.identity import verify_scholar
+from ..research.representatives import select_representatives
+from ..providers.openalex import short_id
+from ..schemas import (
+    Citation,
+    CitationType,
+    Claim,
+    Document,
+    Evidence,
+    EvidenceGap,
+    GapStatus,
+    GapType,
+    IdentityStatus,
+    ParseStatus,
+    ReferenceStatus,
+    ScholarVerification,
+    Sentiment,
+    VerificationStatus,
+    WorkflowStage,
+)
+from .base import ToolRegistry, ToolResult, ToolSpec
+from .context import ToolContext
+
+NO_CONTEXT = "not_implemented：工具未连接数据源上下文（请用 build_context 构造）"
+
+_ALL_STAGES = tuple(WorkflowStage)
+
+
+def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+    }
+
+
+def _max_seq(prefix: str, identifiers: list[str]) -> int:
+    """从既有 ID 推断当前最大序号，保证新 ID 不与既有实体冲突。"""
+
+    nums = [
+        int(item[len(prefix) :])
+        for item in identifiers
+        if item.startswith(prefix) and item[len(prefix) :].isdigit()
+    ]
+    return max(nums, default=0)
+
+
+def _gap(state: Any, gap_type: GapType, target_id: str, reason: str) -> dict[str, Any]:
+    return EvidenceGap(
+        gap_id=f"gap-{max(len(state.gaps), _max_seq('gap-', [item.gap_id for item in state.gaps])) + 1:03d}",
+        target_id=target_id,
+        type=gap_type,
+        observation_ids=[],
+        priority=1,
+        status=GapStatus.EXHAUSTED,
+        attempts=1,
+    ).model_dump(mode="json")
+
+
+def _s2_open_pdf(ctx: ToolContext, doi: str) -> str | None:
+    """Semantic Scholar 的 openAccessPdf 兜底（很多 ACL 论文只有 S2 记录该链接）。"""
+    try:
+        record = ctx.semantic_scholar.get_paper(f"DOI:{doi}")
+    except Exception:
+        return None
+    pdf = record.get("openAccessPdf") or {}
+    return str(pdf.get("url") or "") or None
+
+
+def _paper_title(paper_id: str, state: Any, ctx: ToolContext) -> tuple[str | None, list[str], int | None]:
+    for paper in state.representative_papers:
+        if paper.paper_id == paper_id:
+            return paper.title, [author.name for author in paper.authors], paper.year
+    work = ctx.works.get(paper_id)
+    if work:
+        authors = [
+            str((item.get("author") or {}).get("display_name") or "")
+            for item in work.get("authorships") or []
+        ]
+        authors = [name for name in authors if name]
+        return str(work.get("title") or ""), authors, work.get("publication_year")
+    return None, [], None
+
+
+def _first_surname(authors: list[str]) -> str | None:
+    if not authors:
+        return None
+    parts = authors[0].split()
+    return parts[-1] if parts else None
+
+
+def _page_of(pages: list[PageText], offset: int) -> int:
+    import bisect
+
+    starts: list[int] = []
+    cursor = 0
+    for page in pages:
+        starts.append(cursor)
+        cursor += len(page.text) + 1
+    index = bisect.bisect_right(starts, offset) - 1
+    return pages[max(index, 0)].page
+
+
+def _is_reference_page(page: PageText | None) -> bool:
+    if page is None:
+        return False
+    entries = 0
+    for line in page.text.splitlines():
+        if re.match(r"^\s*(\[\d{1,4}\]|\d{1,3}\.\s)", line):
+            entries += 1
+    return entries >= 5
+
+
+def _looks_like_reference(snippet: str) -> bool:
+    if not re.search(r"\d{3,4}\s*[-–]\s*\d{3,4}", snippet):
+        return False
+    return bool(re.search(r"\[\d{1,4}\]", snippet))
+
+
+_EVAL_CUES = re.compile(
+    r"(?i)\b(adopt|follow|use[sd]?|employ|build(?:s|ing)?\s+on|extend|improv|outperform|better|"
+    r"effective|achiev|superior|state-of-the-art|based?\s+on|incorporat|leverage|enabl)\b"
+)
+
+
+def _mention_rank(mention: Any, tokens: list[str]) -> tuple[int, int]:
+    """给候选引用句打分：评价/采用线索优先，章节编号与过短句子降权。"""
+    quote = mention.quote or ""
+    score = 0
+    if _EVAL_CUES.search(quote):
+        score += 3
+    english = quote.lower()
+    if any(token in english for token in tokens):
+        score += 2
+    if re.match(r"^\s*\d+(?:\.\d+)*\s", quote):
+        score -= 4
+    if len(quote) < 45:
+        score -= 2
+    if re.search(r"(?i)^\s*(figure|table)\b", quote):
+        score -= 3
+    return (-score, len(quote))
+
+
+def _select_mention(ctx: Any, title: str, mentions: list[Any]) -> tuple[Any, str]:
+    """多个候选句时让模型挑“真正讨论目标论文”的那一句（借鉴 paper-qa 的 evidence 重排）。
+
+    只把排好序的前 3 条交给模型，避免长上下文；模型不可用或返回非法编号时
+    回退到规则排序的第一条。返回 (mention, 选择说明)。
+    """
+
+    candidates = mentions[:3]
+    if len(candidates) < 2:
+        return mentions[0], "rank"
+    llm = getattr(ctx, "llm", None)
+    if llm is None or not getattr(llm, "supports_generation", False):
+        return mentions[0], "rank"
+    lines = [f"目标论文：{title}", "下面是同一处引用在论文正文里的候选句（编号从 0 开始）。"]
+    for index, item in enumerate(candidates):
+        lines.append(f"[{index}] (p.{item.page}) {item.quote[:280]}")
+    lines.extend(
+        [
+            "请选出一句真正在讨论、采用、扩展或评价目标论文的句子；",
+            "如果句子只是在列举相关工作、或看起来是参考文献/图表标题、或无法判断，返回 -1。",
+            '只输出 JSON：{"index": 整数, "reason": "不超过 40 字"}',
+        ]
+    )
+    try:
+        payload = llm.complete_json(
+            system="你是引用证据筛选器，只输出合法 JSON，不推测原文没有的信息。",
+            user=chr(10).join(lines),
+        )
+    except (LLMError, NotImplementedError, AttributeError):
+        return mentions[0], "rank"
+    if not isinstance(payload, dict):
+        return mentions[0], "rank"
+    try:
+        index = int(payload.get("index"))
+    except (TypeError, ValueError):
+        return mentions[0], "rank"
+    if not 0 <= index < len(candidates):
+        return mentions[0], "rank"
+    reason = str(payload.get("reason") or "").strip()
+    return candidates[index], f"llm_rerank:{index}" + (f" {reason}" if reason else "")
+
+
+def _reference_cutoff(pages: list[PageText]) -> tuple[int, int] | None:
+    """返回参考文献区起点 (page, offset)；找不到时返回 None。"""
+
+    heading = re.compile(r"(?:^|[^A-Za-z])(References?|REFERENCES?|Bibliography|BIBLIOGRAPHY|参考文献)(?=[^A-Za-z]|$)")
+    for page in reversed(pages):
+        found = [match for match in heading.finditer(page.text) if match.start() > len(page.text) * 0.2]
+        if found:
+            return page.page, found[-1].start()
+
+    # 没有明确的“References”标题时，用条目密度兜底：行首 [n] 或 “n.” 的条目连续出现。
+    ref_page = None
+    for page in reversed(pages):
+        lines = [line.strip() for line in page.text.splitlines() if line.strip()]
+        entries = [line for line in lines if re.match(r"^(\[\d+\]|\d{1,3}\.\s)", line)]
+        if len(entries) >= 6:
+            ref_page = page
+        else:
+            break
+    if ref_page is not None:
+        return ref_page.page, 0
+
+    # 再兜底：Bibliography 风格（无行首编号）的参考文献页常大量出现 “In Proceedings of”/“arXiv preprint”。
+    ref_start = None
+    for page in reversed(pages):
+        markers = (
+            page.text.count("In Proceedings of") + page.text.count("arXiv preprint") + page.text.count("pp. ")
+        )
+        if markers >= 3:
+            ref_start = page.page
+        else:
+            break
+    if ref_start is not None:
+        return ref_start, 0
+    return None
+
+
+def _context_window(page_text: str, start: int, end: int, width: int = 300) -> tuple[str, tuple[int, int]]:
+    left = max(0, start - width)
+    right = min(len(page_text), end + width)
+    return page_text[left:right].strip(), (left, right)
+
+
+class _Tool:
+    """所有真实工具的共同外壳：上下文检查 + 异常转结果。"""
+
+    # 只有改集合/状态、不访问网络的工具可以在没有上下文时工作（如记录缺口、结束）。
+    requires_context = True
+
+    def __init__(self, context: ToolContext | None) -> None:
+        self.context = context
+
+    spec: ToolSpec
+
+    def run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        if self.context is None and self.requires_context:
+            return ToolResult(tool=self.spec.name, ok=False, error=NO_CONTEXT)
+        try:
+            return self._run(arguments, state)
+        except Exception as exc:  # noqa: BLE001 - 统一转成可审计失败
+            return ToolResult(tool=self.spec.name, ok=False, error=f"{type(exc).__name__}: {exc}")
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:  # pragma: no cover
+        raise NotImplementedError
+
+
+class SearchAuthorTool(_Tool):
+    spec = ToolSpec(
+        name="search_author",
+        description="按姓名+机构检索候选作者（OpenAlex），返回候选与匹配依据；不直接写入状态。",
+        input_schema=_schema(
+            {
+                "query": {"type": "string"},
+                "affiliations": {"type": "array", "items": {"type": "string"}},
+            },
+            ["query"],
+        ),
+        stages=(WorkflowStage.INPUT, WorkflowStage.AUTHOR_DISAMBIGUATION),
+        search=True,
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        query = str(arguments.get("query") or "").strip()
+        records = ctx.openalex.search_authors(query, per_page=25)
+        aliases = {normalise(item) for item in (arguments.get("affiliations") or []) if str(item).strip()}
+        target_aliases = {normalise(item) for item in ctx.config.target.affiliations if item}
+        aliases = aliases or target_aliases
+
+        candidates: list[dict[str, Any]] = []
+        for record in records:
+            author = build_author(record)
+            score = name_score(author.name, ctx.config.target)
+            institution = matches_institution(author.affiliations, aliases) if aliases else False
+            topics = [
+                str((item.get("topic") or {}).get("display_name") or "")
+                for item in (record.get("topics") or [])[:3]
+            ]
+            candidates.append(
+                {
+                    "author_id": author.author_id,
+                    "name": author.name,
+                    "name_score": score,
+                    "institution_match": institution,
+                    "orcid": author.orcid,
+                    "affiliations": author.affiliations[:3],
+                    "works_count": (record.get("works_count") or 0),
+                    "cited_by_count": (record.get("cited_by_count") or 0),
+                    "topics": [topic for topic in topics if topic],
+                }
+            )
+        candidates.sort(key=lambda item: (item["institution_match"], item["name_score"]), reverse=True)
+        data: dict[str, Any] = {"candidates": candidates[:5], "total_found": len(candidates)}
+        if candidates:
+            data["next_stage"] = WorkflowStage.AUTHOR_DISAMBIGUATION.value
+        return ToolResult(tool=self.spec.name, ok=True, data=data)
+
+
+class VerifyAuthorTool(_Tool):
+    spec = ToolSpec(
+        name="verify_author",
+        description="用 OpenAlex 记录 + 配置中的 ORCID/机构核验作者身份，写入唯一 Author。",
+        input_schema=_schema({"author_id": {"type": "string"}}, ["author_id"]),
+        stages=(WorkflowStage.AUTHOR_DISAMBIGUATION,),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        author_id = str(arguments["author_id"])
+        if re.fullmatch(r"A\d+", author_id):
+            author_id = "openalex:" + author_id
+        if not author_id.startswith("openalex:"):
+            return ToolResult(tool=self.spec.name, ok=False, error=f"暂不支持该作者 ID 前缀：{author_id}")
+        record = ctx.openalex.get_author(author_id.split(":", 1)[1])
+        author = build_author(record)
+        target = ctx.config.target
+
+        basis: list[str] = []
+        status = IdentityStatus.AMBIGUOUS
+        if target.orcid and author.orcid and target.orcid == author.orcid:
+            status = IdentityStatus.VERIFIED
+            basis.append(f"ORCID 与配置一致（{author.orcid}）")
+        aliases = {normalise(item) for item in target.affiliations if item}
+        if author.affiliations and matches_institution(author.affiliations, aliases):
+            basis.append(f"机构匹配（{author.affiliations[0]}）")
+            if name_score(author.name, target) >= 90 and status != IdentityStatus.VERIFIED:
+                status = IdentityStatus.VERIFIED
+                basis.append("姓名完全匹配")
+        elif not author.affiliations:
+            basis.append("记录中无机构信息")
+
+        author = author.model_copy(update={"identity_status": status})
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "authors": [author.model_dump(mode="json")],
+                "verification": {"status": status.value, "basis": basis},
+                "next_stage": WorkflowStage.REPRESENTATIVE_SELECTION.value,
+            },
+        )
+
+
+class SearchPublicationsTool(_Tool):
+    spec = ToolSpec(
+        name="search_publications",
+        description="列出作者在时间区间内的发表记录（观察用，不直接写入代表作）。",
+        input_schema=_schema({"author_id": {"type": "string"}}, ["author_id"]),
+        stages=(WorkflowStage.REPRESENTATIVE_SELECTION,),
+        search=True,
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        author_id = str(arguments["author_id"])
+        works = self._load_works(author_id, state)
+        summary = [
+            {
+                "paper_id": f"openalex:{short_id(str(work.get('id') or ''))}",
+                "title": str(work.get("title") or ""),
+                "year": work.get("publication_year"),
+                "cited_by": work.get("cited_by_count"),
+            }
+            for work in sorted(works, key=lambda item: item.get("cited_by_count") or 0, reverse=True)[:10]
+        ]
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={"author_id": author_id, "total": len(works), "top_works": summary},
+        )
+
+    def _load_works(self, author_id: str, state: Any) -> list[dict[str, Any]]:
+        ctx = self.context
+        if author_id and author_id[0].upper() == "A" and author_id[1:].isdigit():
+            author_id = f"openalex:{author_id}"
+        if author_id in ctx.author_works:
+            return ctx.author_works[author_id]
+        author = next((item for item in state.authors if item.author_id == author_id), None)
+        if author is None:
+            raise ValueError(f"作者尚未核验：{author_id}")
+        works = ctx.openalex.list_author_works(
+            author_id.split(":", 1)[1],
+            from_year=ctx.config.run.time_range.start_year,
+            to_year=ctx.config.run.time_range.end_year,
+            per_page=200,
+            max_pages=10,
+        )
+        ctx.author_works[author_id] = works
+        for work in works:
+            ctx.works[f"openalex:{short_id(str(work.get('id') or ''))}"] = work
+        return works
+
+
+class SelectPapersTool(SearchPublicationsTool):
+    spec = ToolSpec(
+        name="select_papers",
+        description="按公开规则（被引降序、去重、排除编者按）选出代表作并记录理由。",
+        input_schema=_schema({"author_id": {"type": "string"}}, ["author_id"]),
+        stages=(WorkflowStage.REPRESENTATIVE_SELECTION,),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        author_id = str(arguments["author_id"])
+        works = self._load_works(author_id, state)
+        papers = select_representatives(
+            works,
+            limit=ctx.config.run.selection.representative_papers,
+            start_year=ctx.config.run.time_range.start_year,
+            end_year=ctx.config.run.time_range.end_year,
+            author_id=author_id,
+        )
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "representative_papers": [paper.model_dump(mode="json") for paper in papers],
+                "next_stage": WorkflowStage.CITATION_DISCOVERY.value,
+            },
+        )
+
+
+class CollectCitationsTool(_Tool):
+    spec = ToolSpec(
+        name="collect_citations",
+        description="为目标代表作收集后续引用论文（每篇按被引降序抽样），写入候选引用。",
+        input_schema=_schema(
+            {"paper_id": {"type": "string"}, "limit": {"type": "integer"}},
+            [],
+        ),
+        stages=(WorkflowStage.CITATION_DISCOVERY, WorkflowStage.CITATION_ANALYSIS),
+        search=True,
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        papers = list(state.representative_papers)
+        if arguments.get("paper_id"):
+            papers = [paper for paper in papers if paper.paper_id == arguments["paper_id"]]
+        missing = [
+            paper
+            for paper in papers
+            if not any(cite.cited_paper_id == paper.paper_id for cite in state.candidate_citations)
+        ]
+        if not missing:
+            all_missing = [
+                {"paper_id": paper.paper_id, "title": paper.title}
+                for paper in state.representative_papers
+                if not any(cite.cited_paper_id == paper.paper_id for cite in state.candidate_citations)
+            ]
+            return ToolResult(
+                tool=self.spec.name,
+                ok=True,
+                data={"message": "候选引用已收集", "remaining_papers": all_missing},
+            )
+
+        # 覆盖度由配置决定：模型传更小的 limit 时不采用，避免“每篇只收 20 条”破坏抽样规则
+        limit = max(
+            int(arguments.get("limit") or 0),
+            ctx.config.run.selection.candidates_per_paper,
+        )
+        batch = collect_candidate_citations(missing, config=ctx.config, openalex=ctx.openalex, per_paper_limit=limit)
+        for work in batch.citing_works:
+            ctx.works[str(work["paper_id"])] = work
+
+        # 每次 collect 只收集“新代表作”的引用，批内 id 从 cit-0001 起；
+        # 合并进既有候选时必须重新编号并跳过已存在 (cited, citing) 对，避免静默去重。
+        seen_pairs = {
+            (cite.cited_paper_id, cite.citing_paper_id) for cite in state.candidate_citations
+        }
+        seq = max(
+            (
+                int(cite.citation_id.split("-", 1)[1])
+                for cite in state.candidate_citations
+                if cite.citation_id.startswith("cit-") and cite.citation_id.split("-", 1)[1].isdigit()
+            ),
+            default=0,
+        )
+        kept: list[Citation] = []
+        for item in batch.citations:
+            pair = (item.cited_paper_id, item.citing_paper_id)
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            seq += 1
+            kept.append(item.model_copy(update={"citation_id": f"cit-{seq:04d}"}))
+        batch.citations = kept
+
+        merged = list(state.candidate_citations) + list(batch.citations)
+        remaining = [
+            paper
+            for paper in state.representative_papers
+            if not any(cite.cited_paper_id == paper.paper_id for cite in merged)
+        ]
+        data: dict[str, Any] = {
+            "candidate_citations": [item.model_dump(mode="json") for item in batch.citations],
+            "notes": batch.notes,
+            "remaining_papers": [
+                {"paper_id": paper.paper_id, "title": paper.title} for paper in remaining
+            ],
+        }
+        if not remaining:
+            data["next_stage"] = WorkflowStage.FULLTEXT_ACQUISITION.value
+        return ToolResult(tool=self.spec.name, ok=True, data=data)
+
+
+class FindOpenVersionTool(_Tool):
+    spec = ToolSpec(
+        name="find_open_version",
+        description=(
+            "查找合法开放全文（OpenAlex OA / Unpaywall / S2），可批量下载并解析 PDF，写入 Document。"
+            "默认一次最多 5 篇，下载并发 3 路。"
+        ),
+        input_schema=_schema(
+            {
+                "paper_id": {"type": "string"},
+                "paper_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 5},
+            },
+            [],
+        ),
+        stages=(
+            WorkflowStage.CITATION_DISCOVERY,
+            WorkflowStage.FULLTEXT_ACQUISITION,
+            WorkflowStage.CITATION_ANALYSIS,
+        ),
+        search=True,
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        raw = arguments.get("paper_ids")
+        ids = [str(item) for item in raw] if isinstance(raw, list) and raw else []
+        if not ids and arguments.get("paper_id"):
+            ids = [str(arguments["paper_id"])]
+        ids = list(dict.fromkeys(item for item in ids if item))[:5]
+        if not ids:
+            return ToolResult(tool=self.spec.name, ok=False, error="需要 paper_id 或 paper_ids")
+
+        representatives = {paper.paper_id for paper in state.representative_papers}
+        wrong = next((item for item in ids if item in representatives), None)
+        if wrong is not None:
+            citing = sorted({cite.citing_paper_id for cite in state.candidate_citations})
+            example = citing[0] if citing else "openalex:W..."
+            return ToolResult(
+                tool=self.spec.name,
+                ok=False,
+                error=(
+                    "find_open_version 的 paper_id 必须是候选引用里的 citing_paper_id"
+                    f"（例如 {example}），不是代表作本身"
+                ),
+            )
+
+        skipped: list[str] = []
+        gaps: list[dict[str, Any]] = []
+        prepared: list[tuple[str, str]] = []
+        gap_seq = max(len(state.gaps), _max_seq("gap-", [gap.gap_id for gap in state.gaps]))
+
+        def add_gap(target_id: str, reason: str) -> None:
+            nonlocal gap_seq
+            gap_seq += 1
+            gaps.append(
+                EvidenceGap(
+                    gap_id=f"gap-{gap_seq:03d}",
+                    target_id=target_id,
+                    type=GapType.FULLTEXT_UNAVAILABLE,
+                    observation_ids=[],
+                    priority=1,
+                    status=GapStatus.EXHAUSTED,
+                    attempts=1,
+                ).model_dump(mode="json")
+            )
+
+        for paper_id in ids:
+            if any(doc.paper_id == paper_id for doc in state.documents):
+                skipped.append(paper_id)
+                continue
+            if any(
+                gap.type == GapType.FULLTEXT_UNAVAILABLE and gap.target_id == paper_id
+                for gap in state.gaps
+            ):
+                skipped.append(paper_id)
+                continue
+
+            work = ctx.works.get(paper_id)
+            if work is None:
+                try:
+                    work = ctx.openalex.get_work(paper_id)
+                except Exception:
+                    work = None
+                if work is not None:
+                    ctx.works[paper_id] = work
+            if work is None:
+                add_gap(paper_id, "缺少元数据，无法查找开放全文")
+                continue
+
+            url = open_access_pdf(work)
+            doi = str(work.get("doi") or "").replace("https://doi.org/", "").strip() or None
+            if not url and doi:
+                url = ctx.unpaywall.lookup_pdf(doi)
+            if not url and doi:
+                url = _s2_open_pdf(ctx, doi)
+            if not url:
+                add_gap(paper_id, "未找到合法开放全文")
+                continue
+            prepared.append((paper_id, url))
+
+        if not prepared:
+            return ToolResult(
+                tool=self.spec.name,
+                ok=True,
+                data={
+                    "no_op": True,
+                    "message": "没有可下载的开放全文（已下载或已标记缺口）",
+                    "skipped": skipped,
+                    "gaps": gaps,
+                },
+            )
+
+        documents: list[dict[str, Any]] = []
+        downloaded: dict[str, tuple[str, Any]] = {}
+        with ThreadPoolExecutor(max_workers=min(3, len(prepared))) as pool:
+            futures = {
+                pool.submit(
+                    download_pdf,
+                    url,
+                    ctx.pdf_dir,
+                    filename=f"{paper_id.replace(':', '_')}.pdf",
+                ): (paper_id, url)
+                for paper_id, url in prepared
+            }
+            for future in as_completed(futures):
+                paper_id, url = futures[future]
+                downloaded[paper_id] = (url, future)
+
+        for paper_id, url in prepared:
+            _, future = downloaded[paper_id]
+            try:
+                path, sha256 = future.result()
+            except Exception as error:  # 下载失败不致命：记录缺口，继续下一篇
+                add_gap(paper_id, f"全文下载失败：{error}")
+                continue
+            ctx.document_seq = max(
+                ctx.document_seq,
+                _max_seq("doc-", [item.document_id for item in state.documents] + [d["document_id"] for d in documents]),
+            )
+            ctx.document_seq += 1
+            document_id = f"doc-{ctx.document_seq:04d}"
+            try:
+                pages = extract_pages(path)
+                parse_status = ParseStatus.PARSED if pages else ParseStatus.FAILED
+            except Exception:  # 保留 Document 记录，标记解析失败
+                pages = []
+                parse_status = ParseStatus.FAILED
+            ctx.pages[document_id] = pages
+            ctx.text[document_id] = " ".join(page.text for page in pages)
+            document = Document(
+                document_id=document_id,
+                paper_id=paper_id,
+                version="oa_pdf",
+                url=url,
+                sha256=sha256,
+                local_path=str(path),
+                parser="pymupdf",
+                parse_status=parse_status,
+            )
+            documents.append(document.model_dump(mode="json"))
+
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "documents": documents,
+                "gaps": gaps,
+                "skipped": skipped,
+                "next_stage": (
+                    WorkflowStage.CITATION_ANALYSIS.value if documents else None
+                ),
+                "message": (
+                    f"处理 {len(ids)} 篇：可下载 {len(prepared)}，成功 {len(documents)}，"
+                    f"缺口 {len(gaps)}，跳过 {len(skipped)}"
+                ),
+            },
+        )
+
+
+class MatchReferenceTool(_Tool):
+    spec = ToolSpec(
+        name="match_reference",
+        description="把全文参考文献列表条目与目标论文匹配（用于数字编号引用的样式）。",
+        input_schema=_schema(
+            {"document_id": {"type": "string"}, "paper_id": {"type": "string"}},
+            ["document_id", "paper_id"],
+        ),
+        stages=(WorkflowStage.CITATION_ANALYSIS,),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        document_id = str(arguments["document_id"])
+        paper_id = str(arguments["paper_id"])
+        pages = self._pages(document_id, state)
+        title, authors, year = _paper_title(paper_id, state, ctx)
+        if not title:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"未知目标论文：{paper_id}")
+        match = _match_reference_entry(pages, title, _first_surname(authors), year)
+        if match is None:
+            return ToolResult(
+                tool=self.spec.name,
+                ok=True,
+                data={
+                    "match": None,
+                    "gaps": [
+                        _gap(state, GapType.REFERENCE_AMBIGUOUS, paper_id, "参考文献列表中未找到匹配条目")
+                    ],
+                },
+            )
+        ctx.markers[(document_id, paper_id)] = match["marker"]
+        doc = next((item for item in state.documents if item.document_id == document_id), None)
+        citing_id = doc.paper_id if doc is not None else ""
+        citation = next(
+            (
+                cite
+                for cite in state.candidate_citations
+                if cite.citing_paper_id == citing_id and cite.cited_paper_id == paper_id
+            ),
+            None,
+        )
+        updates = []
+        if citation is not None:
+            updates.append(
+                {
+                    "collection": "candidate_citations",
+                    "id": citation.citation_id,
+                    "patch": {"reference_marker": match["marker"], "reference_status": "matched"},
+                }
+            )
+        return ToolResult(
+            tool=self.spec.name, ok=True, data={"match": match, "updates": updates}
+        )
+
+    def _pages(self, document_id: str, state: Any) -> list[PageText]:
+        ctx = self.context
+        if document_id not in ctx.pages:
+            doc = next((item for item in state.documents if item.document_id == document_id), None)
+            if doc is None or not doc.local_path:
+                raise ValueError(f"找不到文档 {document_id} 的本地 PDF")
+            ctx.pages[document_id] = extract_pages(__import__("pathlib").Path(doc.local_path))
+        return ctx.pages[document_id]
+
+
+class LocateCitationTool(MatchReferenceTool):
+    spec = ToolSpec(
+        name="locate_citation",
+        description="在正文中定位对目标论文的引用句（标题/作者+年份针，或参考文献标记）。",
+        input_schema=_schema(
+            {
+                "document_id": {"type": "string"},
+                "paper_id": {"type": "string"},
+                "reference_marker": {"type": "string"},
+            },
+            ["document_id"],
+        ),
+        stages=(WorkflowStage.CITATION_ANALYSIS,),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        document_id = str(arguments["document_id"])
+        doc = next((item for item in state.documents if item.document_id == document_id), None)
+        if doc is None:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"未登记的文档：{document_id}")
+
+        paper_id = str(arguments.get("paper_id") or "")
+        if not paper_id:
+            citation = next(
+                (cite for cite in state.candidate_citations if cite.citing_paper_id == doc.paper_id), None
+            )
+            if citation is None:
+                return ToolResult(tool=self.spec.name, ok=False, error="缺少 paper_id 且无候选引用可推断")
+            paper_id = citation.cited_paper_id
+
+        title, authors, year = _paper_title(paper_id, state, ctx)
+        if not title:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"未知目标论文：{paper_id}")
+
+        marker = str(
+            arguments.get("reference_marker")
+            or ctx.markers.get((document_id, paper_id))
+            or next(
+                (
+                    cite.reference_marker
+                    for cite in state.candidate_citations
+                    if cite.citing_paper_id == doc.paper_id and cite.cited_paper_id == paper_id
+                ),
+                "",
+            )
+            or ""
+        )
+        pair = f"{document_id}|{paper_id}"
+        if not marker and any(
+            gap.type == GapType.SEMANTIC_UNCLEAR
+            and gap.target_id == pair
+            and gap.status == GapStatus.OPEN
+            for gap in state.gaps
+        ):
+            return ToolResult(
+                tool=self.spec.name,
+                ok=True,
+                data={"no_op": True, "message": f"该文档与 {paper_id} 的引用已标记未定位，跳过重复尝试"},
+            )
+
+        pages = self._pages(document_id, state)
+        needle_list = citation_needles(title, first_author_surname=_first_surname(authors), year=year)
+        mentions = find_mentions(pages, needle_list, per_needle=3)
+        tokens = _title_tokens(title)
+        if tokens:
+            # 标题信号只约束“作者-年份”命中；数字引用样式的正文标记里没有标题。
+            mentions = [item for item in mentions if _has_title_signal(item, pages, tokens)]
+        if marker:
+            mentions.extend(_marker_mentions(pages, marker))
+        # 去重后按出现顺序保留
+        unique: dict[tuple[int, int, int], object] = {}
+        for item in mentions:
+            unique.setdefault((item.page, item.start, item.end), item)
+        mentions = list(unique.values())
+        # 参考文献列表里的“作者-年份”不是正文引用，必须排除。
+        cutoff = _reference_cutoff(pages)
+        if cutoff is not None:
+            mentions = [item for item in mentions if (item.page, item.start) < cutoff]
+        mentions = [item for item in mentions if not _looks_like_reference(item.quote)]
+        if mentions:
+            # 同一引用可能有多处命中：优先选带评价/采用线索、且含标题词的那一句。
+            mentions.sort(key=lambda item: _mention_rank(item, tokens))
+
+        if not mentions:
+            return ToolResult(
+                tool=self.spec.name,
+                ok=True,
+                data={
+                    "evidence": [],
+                    "gaps": [
+                        _gap(
+                            state,
+                            GapType.SEMANTIC_UNCLEAR,
+                            pair,
+                            f"正文中未定位到引用句（{title[:40]}）",
+                        )
+                    ],
+                },
+            )
+
+        citation_id = next(
+            (
+                cite.citation_id
+                for cite in state.candidate_citations
+                if cite.citing_paper_id == doc.paper_id and cite.cited_paper_id == paper_id
+            ),
+            None,
+        )
+        if citation_id is None:
+            return ToolResult(tool=self.spec.name, ok=False, error="候选引用集合中没有该引用关系")
+
+        existing = next(
+            (
+                item
+                for item in state.evidence
+                if item.document_id == document_id and item.citation_id == citation_id
+            ),
+            None,
+        )
+        if existing is not None:
+            return ToolResult(
+                tool=self.spec.name,
+                ok=True,
+                data={
+                    "no_op": True,
+                    "evidence": [existing],
+                    "message": f"该引用已有证据 {existing.evidence_id}，未重复定位",
+                },
+            )
+
+        mention, selection = _select_mention(ctx, title, mentions)
+        page_text = next((page.text for page in pages if page.page == mention.page), "")
+        context, (left, right) = _context_window(page_text, mention.start, mention.end)
+        ctx.evidence_seq = max(
+            ctx.evidence_seq, _max_seq("ev-", [item.evidence_id for item in state.evidence])
+        )
+        ctx.evidence_seq += 1
+        evidence = Evidence(
+            evidence_id=f"ev-{ctx.evidence_seq:04d}",
+            citation_id=citation_id,
+            document_id=document_id,
+            quote=mention.quote,
+            context=context,
+            page=mention.page,
+            offsets=(left, right),
+            verification_status=VerificationStatus.VERIFIED,
+        )
+        updates = [
+            {
+                "collection": "candidate_citations",
+                "id": citation_id,
+                "patch": {
+                    "reference_marker": marker or None,
+                    "reference_status": ReferenceStatus.MATCHED.value,
+                },
+            }
+        ]
+        gap = next(
+            (
+                gap
+                for gap in state.gaps
+                if gap.target_id == pair and gap.status == GapStatus.OPEN
+            ),
+            None,
+        )
+        if gap is not None:
+            updates.append({"collection": "gaps", "id": gap.gap_id, "patch": {"status": "resolved"}})
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "evidence": [evidence.model_dump(mode="json")],
+                "updates": updates,
+                "selection": selection,
+            },
+        )
+
+
+class ExpandContextTool(_Tool):
+    spec = ToolSpec(
+        name="expand_context",
+        description="语义不足时扩展证据上下文窗口（不改变短引与位置）。",
+        input_schema=_schema({"evidence_id": {"type": "string"}, "width": {"type": "integer"}}, ["evidence_id"]),
+        stages=(WorkflowStage.CITATION_ANALYSIS,),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        evidence = next(
+            (item for item in state.evidence if item.evidence_id == arguments["evidence_id"]), None
+        )
+        if evidence is None:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"未知证据：{arguments['evidence_id']}")
+        if not evidence.offsets or not evidence.document_id:
+            return ToolResult(tool=self.spec.name, ok=False, error="证据缺少位置信息，无法扩展")
+        width = int(arguments.get("width") or 600)
+        pages = self._pages(evidence.document_id, state)
+        page_text = next((page.text for page in pages if page.page == evidence.page), "")
+        left = max(0, evidence.offsets[0] - width)
+        right = min(len(page_text), evidence.offsets[1] + width)
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "updates": [
+                    {
+                        "collection": "evidence",
+                        "id": evidence.evidence_id,
+                        "patch": {"context": page_text[left:right].strip(), "offsets": [left, right]},
+                    }
+                ]
+            },
+        )
+
+    def _pages(self, document_id: str, state: Any) -> list[PageText]:
+        return MatchReferenceTool._pages(self, document_id, state)
+
+
+def _classify(
+    quote: str,
+    context: Any,
+    *,
+    target_title: str = "",
+    target_cue: str = "",
+) -> tuple[list[CitationType], Sentiment, str]:
+    """优先让模型按证据原文判定用途/倾向；模型不可用时回退规则分类。"""
+
+    llm = getattr(context, "llm", None)
+    if llm is not None and getattr(llm, "supports_generation", False):
+        allowed_types = "、".join(item.value for item in CitationType)
+        lines = [
+            "判断下面这段论文正文如何引用目标论文，只输出 JSON：",
+            '{"citation_types": [...], "sentiment": "...", "reason": "..."}',
+            f"citation_types 只能取：{allowed_types}；",
+            "sentiment 只能取 positive/negative/neutral/mixed/unknown。",
+            "判定依据必须来自原文，不得推测；背景提及不能算方法采用。",
+            "如果原文在夸别的方法/资源，不能记作对目标论文的正面评价。",
+            (f"目标论文：{target_title}；线索：{target_cue}。" if target_title else ""),
+            f"引用原文：{quote[:1200]}",
+        ]
+        try:
+            payload = llm.complete_json(
+                system="你是引用意图分析器，只输出合法 JSON。",
+                user=chr(10).join(lines),
+            )
+        except (LLMError, NotImplementedError, AttributeError):
+            payload = None
+        if isinstance(payload, dict):
+            raw_types = payload.get("citation_types") or []
+            types = [CitationType(item) for item in raw_types if item in CitationType._value2member_map_]
+            raw_sentiment = str(payload.get("sentiment") or "unknown")
+            sentiment = (
+                Sentiment(raw_sentiment) if raw_sentiment in Sentiment._value2member_map_ else Sentiment.UNKNOWN
+            )
+            reason = str(payload.get("reason") or "模型分类").strip()
+            if types:
+                return types, sentiment, reason
+    return classify_quote(quote)
+
+
+class ClassifyCitationTool(_Tool):
+    requires_context = False
+
+    spec = ToolSpec(
+        name="classify_citation",
+        description="基于原文判断引用用途与评价倾向（规则分类，可被 LLM 复核）。",
+        input_schema=_schema({"evidence_id": {"type": "string"}}, ["evidence_id"]),
+        stages=(WorkflowStage.CITATION_ANALYSIS, WorkflowStage.SYNTHESIS),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        evidence = next((item for item in state.evidence if item.evidence_id == arguments["evidence_id"]), None)
+        if evidence is None:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"未知证据：{arguments['evidence_id']}")
+        if evidence.reason:
+            return ToolResult(
+                tool=self.spec.name,
+                ok=True,
+                data={
+                    "no_op": True,
+                    "evidence": [evidence],
+                    "message": f"{evidence.evidence_id} 已分类（{evidence.reason[:60]}），未重复处理",
+                },
+            )
+        quote = evidence.quote or evidence.context or ""
+        # 模型看“本句 + 上下文”，避免短句缺少主语而误判；守卫仍只针对本句。
+        model_text = quote if not evidence.context else quote + "\n[上下文] " + evidence.context
+        target_title = ""
+        target_cue = ""
+        for cite in state.candidate_citations:
+            if cite.citation_id != evidence.citation_id:
+                continue
+            paper = next(
+                (item for item in state.representative_papers if item.paper_id == cite.cited_paper_id),
+                None,
+            )
+            if paper is not None:
+                target_title = f"《{paper.title}》（{paper.year or '年份未知'}）"
+                surname = (self.context.config.target.english_name or "").split()[-1:] or [""]
+                target_cue = f"{surname[0]} et al., {paper.year or ''}".strip()
+            break
+        types, sentiment, reason = _classify(
+            model_text, self.context, target_title=target_title, target_cue=target_cue
+        )
+        # 证据精度守卫：评价词须靠近本代表作线索；并列引用过多时指向不可确认
+        if sentiment == Sentiment.POSITIVE and not positive_supported(quote):
+            sentiment = Sentiment.NEUTRAL
+            reason = f"{reason}；正向评价词不在代表作线索附近，降为 neutral"
+        if ambiguous_attribution(quote):
+            sentiment = Sentiment.NEUTRAL
+            reason = f"{reason}；句中并列引用过多，无法确认评价指向本代表作，不纳入正向结论"
+        adopted = any(
+            item
+            in {
+                CitationType.METHOD_ADOPTION,
+                CitationType.METHOD_EXTENSION,
+                CitationType.DATASET_REUSE,
+                CitationType.CODE_REUSE,
+                CitationType.COMPARISON,
+                CitationType.THEORY,
+            }
+            for item in types
+        )
+        included = sentiment == Sentiment.POSITIVE and adopted
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "updates": [
+                    {
+                        "collection": "evidence",
+                        "id": evidence.evidence_id,
+                        "patch": {
+                            "citation_types": [item.value for item in types],
+                            "sentiment": sentiment.value,
+                            "included": included,
+                            "reason": f"{reason}（{'纳入正面结论' if included else '不计入正面结论'}）",
+                        },
+                    }
+                ]
+            },
+        )
+
+
+class VerifyScholarTool(_Tool):
+    spec = ToolSpec(
+        name="verify_scholar",
+        description="核验引用者头衔/奖项/机构归属（需提供官方个人页 URL）。",
+        input_schema=_schema(
+            {"author_id": {"type": "string"}, "url": {"type": "string"}, "organization": {"type": "string"}},
+            ["author_id", "url"],
+        ),
+        stages=(WorkflowStage.SCHOLAR_VERIFICATION,),
+        search=True,
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        ctx = self.context
+        author_id = str(arguments["author_id"])
+        if not author_id.startswith("openalex:"):
+            return ToolResult(tool=self.spec.name, ok=False, error=f"暂不支持该作者 ID：{author_id}")
+        record = ctx.openalex.get_author(author_id.split(":", 1)[1])
+        author = build_author(record)
+        organization = str(arguments.get("organization") or (author.affiliations[0] if author.affiliations else ""))
+        verification = verify_scholar(
+            author_id,
+            author.name,
+            organization,
+            str(arguments["url"]),
+        )
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={"verifications": [verification.model_dump(mode="json")]},
+        )
+
+
+class ReviseClaimTool(_Tool):
+    requires_context = False
+
+    spec = ToolSpec(
+        name="revise_claim",
+        description="按证据强度收紧或拆分结论（patch 既有 Claim）。",
+        input_schema=_schema(
+            {
+                "claim_id": {"type": "string"},
+                "text": {"type": "string"},
+                "evidence_ids": {"type": "array", "items": {"type": "string"}},
+                "verification_status": {"type": "string"},
+            },
+            ["claim_id"],
+        ),
+        stages=(WorkflowStage.SYNTHESIS,),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        claim = next((item for item in state.claims if item.claim_id == arguments["claim_id"]), None)
+        if claim is None:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"未知结论：{arguments['claim_id']}")
+        patch: dict[str, Any] = {}
+        if arguments.get("text"):
+            patch["text"] = str(arguments["text"])
+        if arguments.get("evidence_ids") is not None:
+            patch["evidence_ids"] = [str(item) for item in arguments["evidence_ids"]]
+        if arguments.get("verification_status"):
+            patch["verification_status"] = str(arguments["verification_status"])
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={"updates": [{"collection": "claims", "id": claim.claim_id, "patch": patch}]},
+        )
+
+
+class AddClaimTool(_Tool):
+    spec = ToolSpec(
+        name="add_claim",
+        description="用已核验证据登记一条调研结论；证据缺失或未核验时只能是 not_checked/insufficient。",
+        input_schema=_schema(
+            {
+                "text": {"type": "string"},
+                "evidence_ids": {"type": "array", "items": {"type": "string"}},
+                "verification_status": {"type": "string"},
+            },
+            ["text", "evidence_ids"],
+        ),
+        stages=(WorkflowStage.SYNTHESIS, WorkflowStage.REPORTING),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        text = str(arguments.get("text") or "").strip()
+        if not text:
+            return ToolResult(tool=self.spec.name, ok=False, error="结论文本不能为空")
+        evidence_ids = [str(item) for item in arguments.get("evidence_ids") or []]
+        known = {item.evidence_id for item in state.evidence}
+        unknown = [item for item in evidence_ids if item not in known]
+        if unknown:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"未知证据：{', '.join(unknown[:5])}")
+        status = str(arguments.get("verification_status") or "not_checked")
+        seq = _max_seq("claim", [item.claim_id for item in state.claims])
+        claim = Claim(
+            claim_id=f"claim-{seq:04d}",
+            text=text,
+            evidence_ids=evidence_ids,
+            verification_status=status,
+        )
+        return ToolResult(
+            tool=self.spec.name, ok=True, data={"claims": [claim.model_dump(mode="json")]}
+        )
+
+
+class RejectEvidenceTool(_Tool):
+    requires_context = False
+
+    spec = ToolSpec(
+        name="reject_evidence",
+        description="剔除不满足核验要求的证据并记录原因（保留原始记录）。",
+        input_schema=_schema({"evidence_id": {"type": "string"}, "reason": {"type": "string"}}, ["evidence_id", "reason"]),
+        stages=(WorkflowStage.SYNTHESIS, WorkflowStage.CITATION_ANALYSIS),
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        evidence = next((item for item in state.evidence if item.evidence_id == arguments["evidence_id"]), None)
+        if evidence is None:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"未知证据：{arguments['evidence_id']}")
+        reason = str(arguments["reason"])
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "updates": [
+                    {
+                        "collection": "evidence",
+                        "id": evidence.evidence_id,
+                        "patch": {"included": False, "reason": f"已剔除：{reason}"},
+                    }
+                ]
+            },
+        )
+
+
+class MarkUnknownTool(_Tool):
+    requires_context = False
+
+    """记录证据缺口并置为耗尽；这是“不猜测”的唯一出口。"""
+
+    spec = ToolSpec(
+        name="mark_unknown",
+        description="证据无法取得或无法核验时，记录未知缺口并结束该分支；禁止用推测填充。",
+        input_schema=_schema(
+            {
+                "target_id": {"type": "string"},
+                "reason": {"type": "string"},
+                "gap_type": {"type": "string", "enum": [item.value for item in GapType]},
+            },
+            ["target_id", "reason"],
+        ),
+        stages=_ALL_STAGES,
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        gap_type = GapType(str(arguments.get("gap_type") or GapType.OTHER.value))
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "gaps": [_gap(state, gap_type, str(arguments["target_id"]), str(arguments.get("reason") or ""))],
+                "message": str(arguments.get("reason") or ""),
+            },
+        )
+
+
+class FinishTool(_Tool):
+    requires_context = False
+
+    spec = ToolSpec(
+        name="finish",
+        description="调查充分或预算耗尽时结束运行，并给出停止原因。",
+        input_schema=_schema({"reason": {"type": "string"}}, ["reason"]),
+        stages=_ALL_STAGES,
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        return ToolResult(
+            tool="finish",
+            ok=True,
+            data={"finished": True, "reason": str(arguments["reason"])},
+        )
+
+
+# ---- 参考文献匹配与数字标记定位 -----------------------------------------
+
+
+def _match_reference_entry(
+    pages: list[PageText], title: str, surname: str | None, year: int | None
+) -> dict[str, Any] | None:
+    if not pages:
+        return None
+    text = " ".join(page.text for page in pages)
+    offsets: list[int] = []
+    cursor = 0
+    for page in pages:
+        offsets.append(cursor)
+        cursor += len(page.text) + 1
+
+    heading = None
+    for match in re.finditer(r"(?i)\b(references|bibliography|参考文献)\b", text):
+        if match.start() > len(text) * 0.4:
+            heading = match
+    if heading is None:
+        return None
+    tail = text[heading.end() :]
+    entries = _parse_reference_entries(tail)
+    if not entries:
+        return None
+
+    title_tokens = {token for token in re.findall(r"[a-z0-9]{4,}", title.lower()) if token not in _STOPWORDS}
+    best: tuple[float, dict[str, Any]] | None = None
+    for entry in entries:
+        raw = entry["raw"]
+        low = raw.lower()
+        score = sum(1 for token in title_tokens if token in low)
+        if surname and surname.lower() in low:
+            score += 2
+        if year and str(year) in raw:
+            score += 1
+        if best is None or score > best[0]:
+            best = (score, entry)
+    if best is None or best[0] < 3:
+        return None
+    entry = best[1]
+    absolute = heading.end() + entry["offset"]
+    return {
+        "marker": entry["marker"],
+        "entry": entry["raw"][:600],
+        "page": _page_of(pages, absolute),
+        "score": best[0],
+    }
+
+
+_STOPWORDS = {"with", "from", "that", "this", "using", "based", "into", "over", "under", "between", "study"}
+
+
+def _parse_reference_entries(tail: str) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    brackets = list(re.finditer(r"\[(\d{1,4})\]", tail))
+    if len(brackets) >= 5:
+        for index, match in enumerate(brackets):
+            end = brackets[index + 1].start() if index + 1 < len(brackets) else len(tail)
+            entries.append(
+                {
+                    "marker": f"[{match.group(1)}]",
+                    "offset": match.start(),
+                    "raw": " ".join(tail[match.end() : end].split())[:400],
+                }
+            )
+        return entries
+    lines = list(re.finditer(r"(?m)^\s*(\d{1,3})\.\s+", tail))
+    for index, match in enumerate(lines):
+        end = lines[index + 1].start() if index + 1 < len(lines) else len(tail)
+        entries.append(
+            {
+                "marker": f"{match.group(1)}.",
+                "offset": match.start(),
+                "raw": " ".join(tail[match.end() : end].split())[:400],
+            }
+        )
+    return entries
+
+
+_STOPWORDS = {
+    "with", "from", "into", "over", "that", "this", "these", "those", "based", "using",
+    "toward", "towards", "for", "and", "the", "a", "an", "of", "in", "on", "via",
+    "under", "their", "its", "our",
+}
+
+
+def _title_tokens(title: str) -> list[str]:
+    return [t.lower() for t in re.findall(r"[A-Za-z][A-Za-z\-]{3,}", title) if t.lower() not in _STOPWORDS]
+
+
+def _has_title_signal(mention: Any, pages: list[PageText], tokens: list[str]) -> bool:
+    """引用短句或邻近正文必须出现目标论文的标题词，用于排除“同姓同年”的参考文献命中。"""
+
+    page = next((item for item in pages if item.page == mention.page), None)
+    window = ""
+    if page is not None:
+        window = page.text[max(0, mention.start - 350) : mention.end + 350]
+    text = (mention.quote + " " + window).lower()
+    return sum(1 for token in tokens if token in text) >= 1
+
+
+def _marker_mentions(pages: list[PageText], marker: str) -> list[Any]:
+    if not pages or not marker:
+        return []
+    import bisect
+
+    starts: list[int] = []
+    cursor = 0
+    for page in pages:
+        starts.append(cursor)
+        cursor += len(page.text) + 1
+    combined = " ".join(page.text for page in pages)
+    digits = re.sub(r"\D", "", marker) or marker
+    number = int(digits) if digits.isdigit() else None
+    # 引用可能以 “[136, 68, 137, 138, 69]” 这类逗号组出现，需按组解析。
+    group = re.compile(r"\[\s*\d+(?:\s*[,;–-]\s*\d+)*\s*\]")
+    spans: list[tuple[int, int]] = []
+    for found_group in group.finditer(combined):
+        if found_group.group() == marker:
+            spans.append((found_group.start(), found_group.end()))
+            continue
+        if number is None:
+            continue
+        parts = re.split(r"[,;–-]", found_group.group().strip("[]"))
+        if any(part.strip().isdigit() and int(part) == number for part in parts):
+            spans.append((found_group.start(), found_group.end()))
+    if not spans and number is not None:
+        for bare in re.finditer(r"(?<![\d])" + str(number) + r"(?![\d])", combined):
+            spans.append((bare.start(), bare.end()))
+    found: list[Any] = []
+    for match_start, match_end in spans:
+        start, end = _sentence_bounds_for(combined, match_start, match_end)
+        quote = combined[start:end].strip()
+        if len(quote) < 15:
+            continue
+        page_index = bisect.bisect_right(starts, start) - 1
+        page_start = starts[max(page_index, 0)]
+        found.append(
+            type(
+                "Mention",
+                (),
+                {
+                    "needle": marker,
+                    "page": pages[max(page_index, 0)].page,
+                    "quote": quote,
+                    "start": start - page_start,
+                    "end": end - page_start,
+                },
+            )()
+        )
+        if len(found) >= 2:
+            break
+    return found
+
+
+def _sentence_bounds_for(text: str, start: int, end: int) -> tuple[int, int]:
+    left = max(text.rfind(". ", 0, start), text.rfind("? ", 0, start), text.rfind("! ", 0, start))
+    left = 0 if left < 0 else left + 2
+    right_candidates = [
+        text.find(". ", end),
+        text.find("? ", end),
+        text.find("! ", end),
+    ]
+    right_candidates = [pos for pos in right_candidates if pos >= 0]
+    right = (min(right_candidates) + 1) if right_candidates else min(len(text), end + 300)
+    return left, min(right, left + 700)
+
+
+def default_registry(context: ToolContext | None = None) -> ToolRegistry:
+    """注册全部工具；阶段限制按 TASK.md §4 的固定阶段划分。"""
+
+    tools = [
+        SearchAuthorTool(context),
+        VerifyAuthorTool(context),
+        SearchPublicationsTool(context),
+        SelectPapersTool(context),
+        CollectCitationsTool(context),
+        FindOpenVersionTool(context),
+        MatchReferenceTool(context),
+        LocateCitationTool(context),
+        ExpandContextTool(context),
+        ClassifyCitationTool(context),
+        VerifyScholarTool(context),
+        ReviseClaimTool(context),
+        AddClaimTool(context),
+        RejectEvidenceTool(context),
+        MarkUnknownTool(context),
+        FinishTool(context),
+    ]
+    return ToolRegistry(tools)

@@ -1,0 +1,40 @@
+# 初始演示配置：上海交通大学 王瑞老师
+# 注意：以下身份字段仅为待核验线索；实现阶段必须通过机构主页/ORCID/学术库
+# 交叉确认，不得据此推断未证实信息。
+run:
+  mode: full
+  output_root: outputs/runs
+  time_range:
+    start_year: 2015
+    end_year: 2026
+  sources: [openalex, semantic_scholar, arxiv]
+  selection:
+    representative_papers: 3
+    candidates_per_paper: 50
+    fulltext_checks_per_paper: 15
+  budget:
+    max_steps: 150
+    max_llm_calls: 300
+    max_search_calls: 400
+    max_retries: 3
+  # 分阶段步数上限：超限后自动推进到下一阶段，避免单一阶段吃光预算
+  stage_limits:
+    fulltext_acquisition: 40
+    citation_analysis: 70
+
+target:
+  name: 王瑞
+  english_name: Rui Wang
+  affiliations: [上海交通大学]
+  homepage: null
+  orcid: null
+  openalex_id: A5100431149
+  external_ids: {}
+  research_direction: null
+  notable_citers: []
+
+llm:
+  model: null
+  base_url: null
+  temperature: 0.0
+  max_output_tokens: null

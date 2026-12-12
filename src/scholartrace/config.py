@@ -1,0 +1,131 @@
+"""配置模型与加载器（YAML + 环境变量）。
+
+约定（TASK.md §10）：
+- 配置只放可审计参数，密钥只来自环境变量；
+- 缺失值一律留空/None，禁止猜测填充。
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+DEFAULT_CONFIG_PATH = Path("configs/default.yaml")
+
+KNOWN_SOURCES = frozenset({"openalex", "semantic_scholar", "arxiv", "dblp", "local_pdf"})
+
+
+class ConfigError(RuntimeError):
+    """配置文件缺失、语法错误或字段不合法。"""
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class TimeRange(_Model):
+    start_year: int = Field(default=2015, ge=1800, le=2100)
+    end_year: int = Field(default=2026, ge=1800, le=2100)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "TimeRange":
+        if self.start_year > self.end_year:
+            raise ValueError(f"start_year({self.start_year}) 不能大于 end_year({self.end_year})")
+        return self
+
+
+class SelectionRules(_Model):
+    representative_papers: int = Field(default=3, ge=1, le=20)
+    candidates_per_paper: int = Field(default=50, ge=1, le=500)
+    fulltext_checks_per_paper: int = Field(default=15, ge=1, le=200)
+
+
+class BudgetConfig(_Model):
+    max_steps: int = Field(default=200, ge=1)
+    max_llm_calls: int = Field(default=150, ge=1)
+    max_search_calls: int = Field(default=300, ge=1)
+    max_retries: int = Field(default=3, ge=1)
+
+
+class RunSettings(_Model):
+    mode: Literal["full", "baseline"] = "full"
+    output_root: str = "outputs/runs"
+    time_range: TimeRange = Field(default_factory=TimeRange)
+    sources: list[str] = Field(default_factory=lambda: ["openalex", "semantic_scholar", "arxiv"])
+    selection: SelectionRules = Field(default_factory=SelectionRules)
+    budget: BudgetConfig = Field(default_factory=BudgetConfig)
+    # 分阶段步数上限（键为 WorkflowStage 的值，如 citation_analysis）。
+    # 超出后控制器强制推进到下一阶段，避免某一阶段耗尽全局预算。
+    stage_limits: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("sources")
+    @classmethod
+    def _known_sources(cls, values: list[str]) -> list[str]:
+        unknown = [item for item in values if item not in KNOWN_SOURCES]
+        if unknown:
+            raise ValueError(f"未知来源 {unknown}；可选：{sorted(KNOWN_SOURCES)}")
+        return list(dict.fromkeys(values))
+
+
+class TargetProfile(_Model):
+    """调研对象；字段缺失表示“未知”，不是“无”。"""
+
+    name: str | None = None
+    english_name: str | None = None
+    affiliations: list[str] = Field(default_factory=list)
+    homepage: str | None = None
+    orcid: str | None = None
+    external_ids: dict[str, list[str]] = Field(default_factory=dict)
+    # 已知的 OpenAlex 作者 ID（如 A5100431149），用于跳过同名检索。
+    openalex_id: str | None = None
+    research_direction: str | None = None
+    notable_citers: list[str] = Field(default_factory=list)
+
+
+class LLMSettings(_Model):
+    model: str | None = None
+    base_url: str | None = None
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    max_output_tokens: int | None = Field(default=None, ge=1)
+
+
+class Config(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run: RunSettings = Field(default_factory=RunSettings)
+    target: TargetProfile = Field(default_factory=TargetProfile)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+    # 加载时注入；不参与序列化。
+    source_path: Path | None = Field(default=None, exclude=True)
+
+
+def load_config(path: str | Path) -> Config:
+    """读取并校验 YAML 配置。任何不合法字段都直接报错，不静默降级。"""
+
+    config_path = Path(path)
+    if not config_path.exists():
+        raise ConfigError(f"配置文件不存在：{config_path}")
+    try:
+        raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:  # pragma: no cover - 取决于输入文件
+        raise ConfigError(f"YAML 解析失败：{config_path}：{exc}") from exc
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ConfigError(f"配置根节点必须是映射：{config_path}")
+    try:
+        config = Config.model_validate(raw)
+    except ValidationError as exc:
+        raise ConfigError(f"配置校验失败：{config_path}\n{exc}") from exc
+    config.source_path = config_path
+    return config
+
+
+def config_digest(path: str | Path) -> str:
+    """配置文件的 sha256，写入 run_manifest.json 用于复现。"""
+
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()

@@ -1,0 +1,50 @@
+"""提示词：决策循环只接受 JSON 对象，便于程序校验。"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+DECISION_SYSTEM_PROMPT = """你是 ScholarTrace 的主控决策器，负责学术引用调研中的下一步行动。
+
+硬性规则：
+1. 只能从给定的 actions 中选择 action，不得发明工具名。
+2. 只能输出一个 JSON 对象，字段为：
+   {"action": string, "target_id": string|null, "arguments": object,
+    "reason": string, "expected_result": string}
+3. reason 必须简短、可审计，说明“为什么现在做这一步”，不得编造未提供的证据或事实。
+4. 当调查充分、或剩余预算不足以完成必要核查时，选择 finish 并说明原因。
+5. 不得以引用次数代替影响力判断，不得把目标论文的参考文献当作后续引用。
+6. 不要重复已成功的工具调用：若 last_observation.ok 为 true，说明该动作已生效，下一步必须推进到后续动作。
+7. 阶段推进顺序（必须遵守）：
+   - author_disambiguation：若 target.openalex_id 有值，先 verify_author(author_id=...);
+     否则先 search_author；search_author 返回候选后，必须 verify_author 最匹配候选
+     （优先 ORCID 一致、机构一致的候选），严禁连续两次 search_author。
+   - representative_selection：作者核验通过后 select_papers。
+   - citation_discovery：select_papers 完成后 collect_citations。
+   - fulltext_acquisition / citation_analysis：对 candidate_citations 的 citing_paper_id 调
+     find_open_version（禁止传代表作本身）→ locate_citation（数字引用先 match_reference 取 marker）
+     → classify_citation。
+   - scholar_verification：对识别出的知名学者调用 verify_scholar。
+   - synthesis / reporting：用 add_claim 登记有证据支持的结论，完成后 finish。
+8. 上下文中的 recommended_action 是控制器给出的确定性策略建议；默认执行它；若有更合适的动作可以偏离，但必须在 reason 中说明偏离理由。
+"""
+
+
+def _jsonable(value: Any) -> Any:
+    """把 Pydantic 模型等嵌套对象转为可 JSON 序列化的纯数据。"""
+
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_jsonable(item) for item in value]
+    return value
+
+
+def build_decision_user_prompt(context: dict[str, Any], actions: list[dict[str, Any]]) -> str:
+    """把精简状态与合法工具 schema 序列化为模型输入。"""
+
+    payload = {"context": _jsonable(context), "actions": _jsonable(actions)}
+    return json.dumps(payload, ensure_ascii=False, indent=2)

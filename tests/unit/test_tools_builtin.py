@@ -1,0 +1,179 @@
+"""内置工具：注册范围、分类纳入规则、证据撤回与未知缺口。"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from scholartrace.core.state import ResearchState
+from scholartrace.schemas import Evidence, WorkflowStage
+from scholartrace.tools.builtin import default_registry
+
+
+def _evidence(**overrides: object) -> Evidence:
+    payload = {
+        "evidence_id": "ev-0001",
+        "citation_id": "cit-0001",
+        "document_id": "doc-0001",
+        "quote": "Following this line, we adopt their method and improve it (Wang et al., 2020).",
+        "page": 3,
+    }
+    payload.update(overrides)
+    return Evidence.model_validate(payload)
+
+
+def _state(**overrides: object) -> ResearchState:
+    return ResearchState.model_validate({"run_id": "test-run", **overrides})
+
+
+def test_registry_exposes_stage_filtered_tools() -> None:
+    registry = default_registry()
+    assert len(registry.names()) == 16
+    input_tools = [item["name"] for item in registry.schemas(WorkflowStage.INPUT)]
+    assert "search_author" in input_tools
+    assert "verify_author" not in input_tools
+    assert "finish" in registry.names()
+    assert "add_claim" in registry.names()
+
+
+def test_tools_without_context_report_unavailable() -> None:
+    result = default_registry().execute("search_author", {"query": "Rui Wang"}, _state())
+    assert result.ok is False
+    assert result.error is not None and "not_implemented" in result.error
+
+
+def test_classify_citation_marks_adopted_positive_as_included() -> None:
+    registry = default_registry(SimpleNamespace())
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[_evidence()]))
+    assert result.ok
+    patch = result.data["updates"][0]["patch"]
+    assert patch["included"] is True
+    assert "method_adoption" in patch["citation_types"]
+    assert patch["sentiment"] == "positive"
+
+
+def test_classify_citation_keeps_background_out_of_conclusion() -> None:
+    registry = default_registry(SimpleNamespace())
+    evidence = _evidence(quote="A survey of aspect-based sentiment analysis (Wang et al., 2020).")
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[evidence]))
+    patch = result.data["updates"][0]["patch"]
+    assert patch["included"] is False
+    assert patch["citation_types"] == ["background"]
+
+
+def test_reject_evidence_excludes_item() -> None:
+    registry = default_registry(SimpleNamespace())
+    result = registry.execute(
+        "reject_evidence", {"evidence_id": "ev-0001", "reason": "仅背景提及"}, _state(evidence=[_evidence()])
+    )
+    patch = result.data["updates"][0]["patch"]
+    assert patch["included"] is False
+    assert "已剔除" in patch["reason"]
+
+
+def test_mark_unknown_creates_exhausted_gap() -> None:
+    registry = default_registry(SimpleNamespace())
+    result = registry.execute(
+        "mark_unknown",
+        {"target_id": "openalex:C1", "reason": "PDF 解析失败", "gap_type": "fulltext_unavailable"},
+        _state(),
+    )
+    gap = result.data["gaps"][0]
+    assert gap["type"] == "fulltext_unavailable"
+    assert gap["status"] == "exhausted"
+
+
+def test_finish_sets_finished_flag() -> None:
+    registry = default_registry(SimpleNamespace())
+    result = registry.execute("finish", {"reason": "证据充分"}, _state())
+    assert result.data["finished"] is True
+    assert result.data["reason"] == "证据充分"
+
+
+def test_marker_group_mentions() -> None:
+    """数字引用常以 “[136, 68, 137, 138]” 逗号组出现，标记必须按组解析。"""
+
+    from scholartrace.research.fulltext import PageText
+    from scholartrace.tools.builtin import _marker_mentions
+
+    pages = [
+        PageText(page=1, text="Introduction. Leveraging syntax [136, 68, 137, 138, 69] improves ABSA."),
+        PageText(page=2, text="References. [138] K. Wang et al., RGAT, 2020."),
+    ]
+    mentions = _marker_mentions(pages, "[138]")
+    assert mentions, "逗号组中的标记应被识别"
+    assert "[136, 68, 137, 138, 69]" in mentions[0].quote
+    assert mentions[0].page == 1
+
+
+class _FakeMention(SimpleNamespace):
+    pass
+
+
+class _FakeReranker:
+    supports_generation = True
+
+    def __init__(self, index: int) -> None:
+        self.index = index
+        self.calls = 0
+
+    def complete_json(self, *, system: str, user: str) -> dict[str, object]:
+        self.calls += 1
+        return {"index": self.index, "reason": "讨论的是目标论文"}
+
+
+def test_select_mention_uses_llm_when_available() -> None:
+    from scholartrace.tools.builtin import _select_mention
+
+    mentions = [
+        _FakeMention(page=1, quote="Graph Encoder The input is a syntactic graph."),
+        _FakeMention(page=2, quote="We adopt their relational graph attention network and extend it."),
+    ]
+    llm = _FakeReranker(index=1)
+    chosen, note = _select_mention(SimpleNamespace(llm=llm), "RGAT", mentions)
+    assert chosen is mentions[1]
+    assert note.startswith("llm_rerank:1")
+    assert llm.calls == 1
+
+
+def test_select_mention_falls_back_on_invalid_choice() -> None:
+    from scholartrace.tools.builtin import _select_mention
+
+    mentions = [
+        _FakeMention(page=1, quote="A short mention (Wang et al., 2020)."),
+        _FakeMention(page=2, quote="Another mention (Wang et al., 2020)."),
+    ]
+    chosen, note = _select_mention(SimpleNamespace(llm=_FakeReranker(index=99)), "RGAT", mentions)
+    assert chosen is mentions[0]
+    assert note == "rank"
+
+    chosen, note = _select_mention(SimpleNamespace(llm=None), "RGAT", mentions)
+    assert chosen is mentions[0]
+    assert note == "rank"
+
+
+def test_find_open_version_accepts_batch_and_skips_downloaded(tmp_path) -> None:
+    from scholartrace.config import Config
+    from scholartrace.tools.context import ToolContext
+
+    config = Config.model_validate(
+        {"run": {}, "target": {"name": "王瑞", "english_name": "Rui Wang"}}
+    )
+    ctx = ToolContext(config, pdf_dir=tmp_path)
+    try:
+        registry = default_registry(ctx)
+        state = _state(
+            representative_papers=[{"paper_id": "openalex:W1", "title": "Test paper"}],
+            documents=[{"document_id": "doc-0001", "paper_id": "openalex:W2"}],
+        )
+        result = registry.execute(
+            "find_open_version", {"paper_ids": ["openalex:W2"]}, state
+        )
+        assert result.ok is True
+        assert result.data["no_op"] is True
+        assert result.data["skipped"] == ["openalex:W2"]
+
+        missing = registry.execute("find_open_version", {}, state)
+        assert missing.ok is False
+        assert "paper_id" in missing.error
+    finally:
+        ctx.close()

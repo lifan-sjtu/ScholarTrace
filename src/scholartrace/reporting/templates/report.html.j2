@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>ScholarTrace 调研报告 · {{ state.run_id }}</title>
+  <style>
+    body { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; margin: 2rem auto; max-width: 1080px; color: #1f2933; line-height: 1.65; padding: 0 1rem; }
+    h1 { font-size: 1.6rem; margin-bottom: .2rem; }
+    h2 { margin-top: 2.2rem; border-bottom: 1px solid #d9e2ec; padding-bottom: .3rem; }
+    table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: .9rem; }
+    th, td { border: 1px solid #d9e2ec; padding: .45rem .6rem; text-align: left; vertical-align: top; }
+    th { background: #f0f4f8; white-space: nowrap; }
+    .meta { color: #52606d; font-size: .85rem; }
+    .note { background: #fffbea; border-left: 4px solid #f0b429; padding: .5rem .8rem; margin: 1rem 0; }
+    .empty { color: #9aa5b1; font-style: italic; }
+    blockquote { margin: .2rem 0; padding-left: .8rem; border-left: 3px solid #bcccdc; color: #334e68; }
+    .status-verified { color: #0b7285; font-weight: 600; }
+    code { font-size: .85rem; }
+  </style>
+</head>
+<body>
+<h1>ScholarTrace 调研报告</h1>
+<p class="meta">
+  运行编号 {{ state.run_id }} · 生成时间 {{ generated_at }} ·
+  状态 {{ "已结束" if state.finished else "未结束" }}（{{ state.stop_reason or "—" }}）
+</p>
+
+<h2>1. 概览</h2>
+<table>
+  <tr><th>当前阶段</th><td>{{ state.stage.value }}</td></tr>
+  <tr><th>作者（消歧后）</th><td>{% for author in state.authors %}{{ author.name }}（{{ author.author_id }}，{{ author.identity_status.value }}）{% if not loop.last %}；{% endif %}{% else %}—{% endfor %}</td></tr>
+  <tr><th>代表作</th><td>{% for item in state.representative_papers %}{{ item.year }}《{{ item.title }}》（{{ item.citation_count or 0 }} 引）{% if not loop.last %}；<br>{% endif %}{% else %}—{% endfor %}</td></tr>
+  <tr><th>候选引用</th><td>{{ state.candidate_citations | length }}</td></tr>
+  <tr><th>已获取全文</th><td>{{ state.documents | length }}</td></tr>
+  <tr><th>证据条目</th><td>{{ state.evidence | length }}（已核验 {{ verified | length }}）</td></tr>
+  <tr><th>身份核验</th><td>{{ state.verifications | length }}</td></tr>
+  <tr><th>未解决缺口</th><td>{{ state.open_gaps() | length }} / 共 {{ state.gaps | length }}</td></tr>
+  <tr><th>结论条目</th><td>{{ state.claims | length }}</td></tr>
+  <tr><th>决策记录</th><td>{{ state.decisions | length }}</td></tr>
+</table>
+
+{% if citation_types %}
+<p class="meta">已核验证据的引用用途分布：{% for name, count in citation_types %}{{ name }}×{{ count }}{% if not loop.last %}、{% endif %}{% endfor %}</p>
+{% endif %}
+
+<h2>2. 调查范围与筛选规则</h2>
+{% if scope %}
+<table>
+  {% for name, value in scope.items() %}<tr><th>{{ name }}</th><td>{{ value }}</td></tr>{% endfor %}
+</table>
+<p class="meta">代表作按被引次数降序选取；候选引用按 OpenAlex 返回顺序抽样（每篇不超过配置上限）；全文核查数量受下载可得性限制。筛选规则与覆盖统计一并公开，未覆盖的引用不计入结论。</p>
+{% else %}
+<p class="empty">未记录筛选范围。</p>
+{% endif %}
+
+<h2>3. 结论与证据</h2>
+{% if state.claims %}
+<table>
+  <thead><tr><th>编号</th><th>结论</th><th>核查状态</th><th>证据编号</th></tr></thead>
+  <tbody>
+  {% for claim in state.claims %}
+    <tr>
+      <td>{{ claim.claim_id }}</td>
+      <td>{{ claim.text }}</td>
+      <td>{{ claim.verification_status.value }}</td>
+      <td>{% for eid in claim.evidence_ids %}{{ eid }}{% if not loop.last %}、{% endif %}{% else %}—{% endfor %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">尚无结论。骨架阶段未生成任何未经核验的结论。</p>
+{% endif %}
+
+<h3>3.1 引用者身份核验</h3>
+{% if state.verifications %}
+<table>
+  <thead><tr><th>引用者</th><th>头衔/荣誉</th><th>机构</th><th>来源页面</th><th>原文摘录</th></tr></thead>
+  <tbody>
+  {% for record in state.verifications %}
+    <tr>
+      <td>{{ record.author_id }}</td>
+      <td>{{ record.title_or_award or "—" }}</td>
+      <td>{{ record.organization or "—" }}</td>
+      <td><a href="{{ record.official_url }}">{{ record.official_url }}</a></td>
+      <td><blockquote>{{ record.source_excerpt or "（未找到明确头衔）" }}</blockquote></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">尚未核验任何引用者身份。</p>
+{% endif %}
+
+<h2>4. 证据明细（仅列已核验）</h2>
+{% if verified %}
+<table>
+  <thead><tr><th>证据编号</th><th>被引代表作</th><th>引用文献</th><th>位置</th><th>倾向</th><th>引用用途</th><th>纳入</th><th>来源/版本</th><th>原文短引</th></tr></thead>
+  <tbody>
+  {% for item in verified %}
+    {% set cit = citations_by_id.get(item.citation_id) %}
+    {% set doc = documents_by_id.get(item.document_id) %}
+    <tr>
+      <td>{{ item.evidence_id }}</td>
+      <td>{{ cit.cited_paper_id if cit else "—" }}</td>
+      <td>{{ cit.citing_paper_id if cit else "—" }}</td>
+      <td>{% if item.page %}p.{{ item.page }}{% elif item.offsets %}offset {{ item.offsets[0] }}–{{ item.offsets[1] }}{% else %}—{% endif %}</td>
+      <td>{{ item.sentiment.value }}</td>
+      <td>{{ item.citation_types | map(attribute="value") | join("、") or "—" }}</td>
+      <td>{{ "是" if item.included else "否" }}</td>
+      <td>{% if doc %}<code>{{ doc.version }}</code> · {{ doc.url[:90] }}<br>sha256:{{ doc.sha256[:12] }}…{% else %}—{% endif %}</td>
+      <td><blockquote>{{ item.quote }}</blockquote></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">尚无可核验证据。未核验内容不会出现在本报告中。</p>
+{% endif %}
+
+<h2>5. 决策与过程记录</h2>
+{% if state.decisions %}
+<table>
+  <thead><tr><th>编号</th><th>阶段</th><th>行动</th><th>依据（触发原因）</th><th>结果</th></tr></thead>
+  <tbody>
+  {% for decision in state.decisions %}
+    <tr>
+      <td>{{ decision.decision_id }}</td>
+      <td>{{ decision.stage.value if decision.stage else "—" }}</td>
+      <td><code>{{ decision.action }}</code></td>
+      <td>{{ decision.reason }}</td>
+      <td>{{ decision.result_id or "—" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="meta">过程记录同时保存在 decision_log.jsonl；工具调用与模型原始返回分别保存在 tool_calls.jsonl 与 llm_responses.jsonl。</p>
+{% else %}
+<p class="empty">没有记录决策。</p>
+{% endif %}
+
+<h2>6. 未解决缺口与停止原因</h2>
+{% if state.gaps %}
+<table>
+  <thead><tr><th>缺口编号</th><th>类型</th><th>目标</th><th>状态</th><th>尝试次数</th></tr></thead>
+  <tbody>
+  {% for gap in state.gaps %}
+    <tr>
+      <td>{{ gap.gap_id }}</td>
+      <td>{{ gap.type.value }}</td>
+      <td>{{ gap.target_id }}</td>
+      <td>{{ gap.status.value }}</td>
+      <td>{{ gap.attempts }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">没有记录的缺口。</p>
+{% endif %}
+<p><strong>停止原因：</strong>{{ state.stop_reason or "运行中或未记录" }}</p>
+
+<h2>7. 方法与局限</h2>
+<p class="note">
+  本报告由 ScholarTrace 生成。引用用途与评价倾向仅根据已定位的正文证据判断；
+  无法获取全文或无法定位原文的引用被标记为 unknown/未核验，不计入“正向引用”结论。
+  引用次数、影响因子等指标不作为影响力判断依据。
+</p>
+<ul>
+  <li>“引用者身份已核验”仅指从官方页面摘录到头衔原文（见 3.1），不代表其对本代表作有正面评价。</li>
+  <li>数字编号引用样式（正文只出现编号）尚未实现“编号 ↔ 参考文献条目”匹配，相关引用被标记为用途未知。</li>
+  <li>覆盖统计见 coverage.json：候选引用 {{ state.candidate_citations | length }} 条，实际获取并核验全文 {{ state.documents | length }} 篇，
+      未获取全文的引用不在结论范围内；本报告不把“未发现”表述为“不存在”。</li>
+</ul>
+</body>
+</html>

@@ -1,0 +1,52 @@
+"""Semantic Scholar 数据源客户端（可选增强源）。
+
+无 key 时共享限流池，429 很常见；HttpClient 已带退避重试，
+调用方仍应限制频率（例如每篇代表作只取一次引用列表）。
+文档：https://api.semanticscholar.org/graph/v1
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .http import HttpClient
+
+S2_BASE = "https://api.semanticscholar.org/graph/v1"
+
+
+class SemanticScholarClient:
+    def __init__(self, http: HttpClient | None = None, *, api_key: str | None = None) -> None:
+        headers = {"x-api-key": api_key} if api_key else None
+        self._http = http or HttpClient(base_url=S2_BASE, headers=headers)
+
+    def close(self) -> None:
+        self._http.close()
+
+    def search_authors(self, query: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        data = self._http.get_json(
+            "/author/search",
+            {"query": query, "limit": limit, "fields": "name,affiliations,paperCount,citationCount,externalIds"},
+        )
+        return list(data.get("data") or [])
+
+    def author_papers(self, author_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        data = self._http.get_json(
+            f"/author/{author_id}/papers",
+            {"limit": limit, "fields": "paperId,title,year,citationCount,externalIds,venue"},
+        )
+        return list(data.get("data") or [])
+
+    def get_paper(self, paper_id: str, *, fields: str = "openAccessPdf,externalIds") -> dict[str, Any]:
+        """按 DOI:xxx 或 S2 paperId 取单篇元数据（含 openAccessPdf）。"""
+        return dict(self._http.get_json(f"/paper/{paper_id}", {"fields": fields}) or {})
+
+    def paper_citations(
+        self,
+        paper_id: str,
+        *,
+        limit: int = 100,
+        fields: str = "paperId,title,year,citationCount,externalIds,contexts",
+    ) -> list[dict[str, Any]]:
+        """引用某论文的后续论文；contexts 是该论文里引用目标论文的上下文句子。"""
+        data = self._http.get_json(f"/paper/{paper_id}/citations", {"limit": limit, "fields": fields})
+        return list(data.get("data") or [])

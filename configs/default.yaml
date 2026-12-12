@@ -1,0 +1,39 @@
+# ScholarTrace 默认配置
+# 说明：这里只放可审计、非敏感参数；密钥走环境变量（见 .env.example）。
+run:
+  # full = 证据缺口驱动；baseline = 固定顺序对照（任务书 §12）
+  mode: full
+  output_root: outputs/runs
+  time_range:
+    start_year: 2015
+    end_year: 2026
+  # 可检索来源；具体 provider 在实现阶段接入
+  sources: [openalex, semantic_scholar, arxiv]
+  selection:
+    representative_papers: 3
+    candidates_per_paper: 50
+    fulltext_checks_per_paper: 15
+  budget:
+    max_steps: 200
+    max_llm_calls: 150
+    max_search_calls: 300
+    max_retries: 3
+
+# 调研对象：先填消歧线索，缺失一律留空，禁止猜测
+target:
+  name: null
+  english_name: null
+  affiliations: []
+  homepage: null
+  orcid: null
+  external_ids: {}
+  research_direction: null
+  # 仅作为检索线索；结论必须来自实际证据，不得默认该名单成立
+  notable_citers: []
+
+llm:
+  # 留空则从环境变量 LLM_MODEL / LLM_BASE_URL 读取
+  model: null
+  base_url: null
+  temperature: 0.0
+  max_output_tokens: null

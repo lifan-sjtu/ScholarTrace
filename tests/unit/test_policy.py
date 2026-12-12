@@ -1,0 +1,226 @@
+"""离线规则策略：阶段推进、跳过失败项、定位回退链。"""
+
+from __future__ import annotations
+
+from scholartrace.config import Config
+from scholartrace.llm.policy import HeuristicPolicy
+
+ACTIONS = [
+    {"name": name}
+    for name in (
+        "search_author",
+        "verify_author",
+        "select_papers",
+        "collect_citations",
+        "find_open_version",
+        "match_reference",
+        "locate_citation",
+        "classify_citation",
+        "finish",
+    )
+]
+
+
+def _config(**target: object) -> Config:
+    payload: dict[str, object] = {
+        "run": {
+            "mode": "baseline",
+            "selection": {"representative_papers": 1, "candidates_per_paper": 2, "fulltext_checks_per_paper": 1},
+        },
+        "target": target or {"name": "王瑞", "english_name": "Rui Wang", "affiliations": ["上海交通大学"]},
+    }
+    return Config.model_validate(payload)
+
+
+def _context(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "state": {"counts": {}},
+        "target": {"name": "王瑞", "english_name": "Rui Wang", "affiliations": ["上海交通大学"]},
+        "authors": [],
+        "papers": [],
+        "documents": [],
+        "citations": [],
+        "evidence": [],
+        "claims": [],
+        "last_observation": {},
+        "last_decision": {},
+    }
+    for field_name in ("authors", "papers", "documents", "citations", "evidence"):
+        if field_name in overrides:
+            counts = dict(payload["state"]["counts"])  # type: ignore[index]
+            key = {"papers": "representative_papers", "citations": "candidate_citations"}.get(field_name, field_name)
+            counts[key] = len(overrides[field_name])  # type: ignore[arg-type]
+            payload["state"] = {"counts": counts}  # type: ignore[index]
+    payload.update(overrides)
+    return payload
+
+
+def test_uses_configured_openalex_id() -> None:
+    policy = HeuristicPolicy(_config(openalex_id="openalex:A5100431149"))
+    decision = policy.decide(
+        _context(target={"name": "王瑞", "english_name": "Rui Wang", "openalex_id": "openalex:A5100431149"}),
+        ACTIONS,
+    )
+    assert decision["action"] == "verify_author"
+    assert decision["arguments"] == {"author_id": "openalex:A5100431149"}
+
+
+def test_searches_when_id_missing() -> None:
+    policy = HeuristicPolicy(_config())
+    decision = policy.decide(_context(), ACTIONS)
+    assert decision["action"] == "search_author"
+    assert decision["arguments"] == {"query": "Rui Wang"}
+
+
+def test_picks_institution_matching_candidate() -> None:
+    policy = HeuristicPolicy(_config())
+    context = _context(
+        last_observation={
+            "tool": "search_author",
+            "ok": True,
+            "data": {
+                "candidates": [
+                    {"author_id": "openalex:A1", "name": "Rui Wang", "name_score": 100, "institution_match": False},
+                    {"author_id": "openalex:A2", "name": "Rui Wang", "name_score": 100, "institution_match": True},
+                ]
+            },
+        }
+    )
+    decision = policy.decide(context, ACTIONS)
+    assert decision["arguments"] == {"author_id": "openalex:A2"}
+
+
+def test_advances_to_papers_citations_and_documents() -> None:
+    policy = HeuristicPolicy(_config())
+    authors = [{"author_id": "openalex:A1"}]
+    decision = policy.decide(_context(authors=authors), ACTIONS)
+    assert decision["action"] == "select_papers"
+
+    policy = HeuristicPolicy(_config())
+    decision = policy.decide(_context(authors=authors, papers=[{"paper_id": "openalex:W1"}]), ACTIONS)
+    assert decision["action"] == "collect_citations"
+
+    policy = HeuristicPolicy(_config())
+    decision = policy.decide(
+        _context(
+            authors=authors,
+            papers=[{"paper_id": "openalex:W1"}],
+            citations=[
+                {
+                    "citation_id": "cit-0001",
+                    "cited_paper_id": "openalex:W1",
+                    "citing_paper_id": "openalex:C1",
+                    "reference_marker": None,
+                }
+            ],
+        ),
+        ACTIONS,
+    )
+    assert decision["action"] == "find_open_version"
+    assert decision["arguments"] == {"paper_id": "openalex:C1"}
+
+
+def test_skips_pdf_that_failed_last_time() -> None:
+    policy = HeuristicPolicy(_config())
+    context = _context(
+        authors=[{"author_id": "openalex:A1"}],
+        papers=[{"paper_id": "openalex:W1"}],
+        citations=[
+            {
+                "citation_id": "cit-0001",
+                "cited_paper_id": "openalex:W1",
+                "citing_paper_id": "openalex:C1",
+                "reference_marker": None,
+            },
+            {
+                "citation_id": "cit-0002",
+                "cited_paper_id": "openalex:W1",
+                "citing_paper_id": "openalex:C2",
+                "reference_marker": None,
+            },
+        ],
+        last_decision={"action": "find_open_version", "arguments": {"paper_id": "openalex:C1"}},
+        last_observation={"tool": "find_open_version", "ok": False, "data": {}},
+    )
+    decision = policy.decide(context, ACTIONS)
+    assert decision["action"] == "find_open_version"
+    assert decision["arguments"] == {"paper_id": "openalex:C2"}
+
+
+def test_locates_then_matches_reference_then_uses_marker() -> None:
+    base = {
+        "authors": [{"author_id": "openalex:A1"}],
+        "papers": [{"paper_id": "openalex:W1"}],
+        "documents": [{"document_id": "doc-0001", "paper_id": "openalex:C1", "parse_status": "parsed"}],
+        "citations": [
+            {
+                "citation_id": "cit-0001",
+                "cited_paper_id": "openalex:W1",
+                "citing_paper_id": "openalex:C1",
+                "reference_marker": None,
+            }
+        ],
+    }
+    policy = HeuristicPolicy(_config())
+    decision = policy.decide(_context(**base), ACTIONS)
+    assert decision["action"] == "locate_citation"
+
+    context = _context(
+        **base,
+        last_decision={"action": "locate_citation", "arguments": {"document_id": "doc-0001", "paper_id": "openalex:W1"}},
+        last_observation={"tool": "locate_citation", "ok": True, "data": {"evidence": [], "gaps": []}},
+    )
+    policy = HeuristicPolicy(_config())
+    decision = policy.decide(context, ACTIONS)
+    assert decision["action"] == "match_reference"
+
+    context = _context(
+        **base,
+        last_decision={"action": "match_reference", "arguments": {"document_id": "doc-0001", "paper_id": "openalex:W1"}},
+        last_observation={"tool": "match_reference", "ok": True, "data": {"match": {"marker": "[12]"}}},
+    )
+    policy = HeuristicPolicy(_config())
+    decision = policy.decide(context, ACTIONS)
+    assert decision["action"] == "locate_citation"
+    assert decision["arguments"]["reference_marker"] == "[12]"
+
+
+def test_classifies_then_finishes() -> None:
+    base = {
+        "authors": [{"author_id": "openalex:A1"}],
+        "papers": [{"paper_id": "openalex:W1"}],
+        "citations": [
+            {
+                "citation_id": "cit-0001",
+                "cited_paper_id": "openalex:W1",
+                "citing_paper_id": "openalex:C1",
+                "reference_marker": None,
+            }
+        ],
+        "documents": [{"document_id": "doc-0001", "paper_id": "openalex:C1", "parse_status": "parsed"}],
+        "evidence": [{"evidence_id": "ev-0001", "citation_id": "cit-0001", "document_id": "doc-0001", "citation_types": []}],
+    }
+    policy = HeuristicPolicy(_config())
+    decision = policy.decide(_context(**base), ACTIONS)
+    assert decision["action"] == "classify_citation"
+    assert decision["arguments"] == {"evidence_id": "ev-0001"}
+
+    policy = HeuristicPolicy(_config())
+    decision = policy.decide(
+        _context(**{**base, "evidence": [{"evidence_id": "ev-0001", "citation_id": "cit-0001", "citation_types": ["background"], "reason": "规则分类"}]}),
+        ACTIONS,
+    )
+    assert decision["action"] == "finish"
+
+
+def test_collect_fills_every_paper_not_just_the_first() -> None:
+    policy = HeuristicPolicy(_config())
+    context = _context(
+        authors=[{"author_id": "openalex:A1"}],
+        papers=[{"paper_id": "openalex:W1"}, {"paper_id": "openalex:W2"}],
+        citations=[{"citation_id": "cit-0001", "cited_paper_id": "openalex:W1"}],
+        papers_without_citations=[{"paper_id": "openalex:W2", "title": "Second"}],
+    )
+    decision = policy.decide(context, ACTIONS)
+    assert decision["action"] == "collect_citations"
+    assert decision["arguments"]["paper_id"] == "openalex:W2"

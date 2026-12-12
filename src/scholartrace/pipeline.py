@@ -1,0 +1,82 @@
+"""把运行产物与工具/控制器装配起来：加载既有状态、构造上下文、启动主循环。"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pydantic import BaseModel
+
+from .config import Config
+from .core.state import ResearchState
+from .schemas import (
+    Author,
+    Citation,
+    Claim,
+    Decision,
+    Document,
+    Evidence,
+    EvidenceGap,
+    Paper,
+    ScholarVerification,
+    WorkflowStage,
+)
+from .storage.artifacts import RunStore
+from .tools.context import ToolContext
+
+_COLLECTIONS: tuple[tuple[str, str, type[BaseModel]], ...] = (
+    ("authors.json", "authors", Author),
+    ("representative_papers.json", "representative_papers", Paper),
+    ("candidate_citations.json", "candidate_citations", Citation),
+    ("documents.json", "documents", Document),
+    ("evidence.json", "evidence", Evidence),
+    ("scholar_verification.json", "verifications", ScholarVerification),
+    ("gaps.json", "gaps", EvidenceGap),
+    ("claims.json", "claims", Claim),
+)
+
+
+def _read_jsonl(store: RunStore, name: str) -> list[dict[str, Any]]:
+    path = store.run_dir / name
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def load_state(store: RunStore) -> ResearchState | None:
+    """从目录产物重建状态；没有可识别的产物时返回 None。"""
+
+    payload: dict[str, Any] = {"run_id": store.run_id}
+    found = False
+    for filename, field_name, model in _COLLECTIONS:
+        if not store.exists(filename):
+            continue
+        found = True
+        raw = store.read_json(filename)
+        items = raw if isinstance(raw, list) else [raw]
+        payload[field_name] = [model.model_validate(item) for item in items]
+    if not found:
+        return None
+
+    state = ResearchState.model_validate(payload)
+    state.stage = _infer_stage(state)
+    state.decisions = [Decision.model_validate(item) for item in _read_jsonl(store, "decision_log.jsonl")]
+    state.finished = False
+    state.stop_reason = None
+    return state
+
+
+def _infer_stage(state: ResearchState) -> WorkflowStage:
+    if not state.authors:
+        return WorkflowStage.AUTHOR_DISAMBIGUATION
+    if not state.representative_papers:
+        return WorkflowStage.REPRESENTATIVE_SELECTION
+    if not state.candidate_citations:
+        return WorkflowStage.CITATION_DISCOVERY
+    if not state.documents:
+        return WorkflowStage.FULLTEXT_ACQUISITION
+    return WorkflowStage.CITATION_ANALYSIS
+
+
+def build_context(config: Config, store: RunStore | None = None) -> ToolContext:
+    return ToolContext(config, store=store)
