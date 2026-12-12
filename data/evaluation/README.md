@@ -45,3 +45,21 @@
 确认后把 `label_source` 改成 `human`，或直接在 CSV 里改
 `adoption_label` / `sentiment_label`，再追加到 `citation_evidence_labeled.jsonl`。
 评测脚本默认只统计人工标注；加 `--include-prelabel` 会同时报告预标注指标。
+
+
+## 当前规模（2026-12-12）
+
+`citation_evidence_labeled.jsonl` 共 **102 条**，全部为 AI 复核标注
+（`label_source=ai_review`），不是严格人工 gold label。
+
+分布：
+
+- adoption=true：6 条；
+- sentiment=positive：9 条；
+- sentiment=negative：3 条；
+- 其余为 neutral/background；
+- 类别覆盖：background、target_description、baseline、survey、adoption、
+  comparison、reported_result、weak_evaluation、limitation、unrelated_citation。
+
+正例仍然很少，precision/recall 只能作为 pilot 参考；要训练稳定分类器，
+还需要继续补充 adoption/positive 样本（建议各 40–50 条）。

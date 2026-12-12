@@ -1,0 +1,1478 @@
+[
+  {
+    "run_id": "flow-check-1",
+    "document_id": "doc-0003",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Then, relation-aware transformer net- works (Shaw, Uszkoreit, and Vaswani 2018) or relational graph neural networks, such as RGCN (Schlichtkrull et al. 2018) and RGAT (Wang et al. 2020b), are applied to en- code each node."
+  },
+  {
+    "run_id": "flow-check-1",
+    "document_id": "doc-0004",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "11) R-GAT (Wang et al., 2020) proposes a aspect- oriented dependency tree structure and then en- codes new dependency trees with a relational GAT."
+  },
+  {
+    "run_id": "flow-check-1",
+    "document_id": "doc-0004",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "14) R-GAT+BERT (Wang et al., 2020) is the R- GAT model that uses a pre-trained BERT to replace BiLSTM as an encoder."
+  },
+  {
+    "run_id": "flow-check-1",
+    "document_id": "doc-0004",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Moreover, the syntax- based methods, such as ASGCN, CDT, R-GAT and so on, achieve better performance than attention- based methods, but they ignore the semantic cor- relation between words."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0001",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "SG- Net: Syntax-guided machine reading comprehension."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0007",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "5629 Subsequent work follows our work to further explore the performance of ChatGPT, Gao et al. (2023) and Lu et al. (2023a) introduce new infor- mation (e.g., POS or multilingual dictionaries), He et al. (2023) proposed a CoT-like framework to generation human-like translation."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0012",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In this subsection, we will introduce the classic relational GCN (R- GCN) (Schlichtkrull et al., 2018), relational GGNN (R-GGNN) (Beck et al., 2018a) and relational GAT (R-GAT) (Wang et al., 2020c,h)."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0012",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "One class is the R-GAT-based methods which adopt relational GAT-like feature aggregation."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0012",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Unlike the R-GAT-based graph trans- former, which purely relies on the given graph structure as connectivity, the structure-aware self- attention-based graph transformer reserves the original self-attention architecture, allowing non- neighbor nodes’ communication."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0012",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "To handle multi-relational graphs, R-GCN (Ghosal et al., 2020) and R-GAT (Wang et al., 2020c) were also applied to perform relation-aware message passing over graphs."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0015",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "We compare with the current best-performing base- lines, including: BERT+SPC (Devlin et al., 2019), BERT+ADA (Rietzler et al., 2020), BERT+RGAT (Wang et al., 2020), BERTAsp+CEPT (Li et al., 2021), BERT+ISAIV (Wang et al., 2022a) and BERTAsp+SCAPT (Li et al., 2021)."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0017",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "\"SG-Net: Syntax-Guided Machine Reading Comprehension.\" In AAAI, 9636-43."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "3.2 Line Graph Enhanced Hidden Module It contains a stack of L dual relational graph atten- tion network (Dual RGAT) layers."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In each layer l, two RGATs (Wang et al., 2020b) capture the structure of the original graph and line graph, re- spectively."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In either scheme, the RGAT module treats local and non-local relations differently and relatively manipulates the local edge features more carefully."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "3.2.2 RGAT for the Line Graph Symmetrically, given edge-centric graph Ge, the updated node representation zl+1 i from zl i is calcu- lated similarly with little modiﬁcations: ˜βh ji =(zl iUh q + [φ(re ji)]H h )(zl jUh k)T, βh ji =softmaxj(˜βh ji/ p d/H), ˜zl i = Hn h=1 X ve j ∈N e i βh ji(zl jUh v + [φ(re ji)]H h ), ˜zl+1 i =LayerNorm(zl i + ˜zl iUo), zl+1 i =LayerNorm(˜zl+1 i + FFN(˜zl+1 i ))."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "From Table 4, we can discover that: 1) if non-local relations or meta-paths are removed (w/o NLC), the performance will decrease roughly by 2 points in LGESQL, while 3 points drop in RGAT- SQL."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "2) graph pruning task con- 2548 tributes more in LGESQL (+1.2%) than RGAT- SQL (+0.7%) on account of the fact that local re- lations are more critical to structural inference."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "The most advanced method RATSQL (Wang et al., 2020a), utilizes a complete relational graph attention neu- ral network to handle various pre-deﬁned relations."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "For edges, relational graph convolution net- work (RGCN, Schlichtkrull et al., 2018) and rela- tional graph attention network (RGAT, Wang et al., 2020b) have been proposed to parameterize differ- ent relations."
+  },
+  {
+    "run_id": "flow-check-3papers",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "We have tried different approaches to combine this auxiliary module with the primary text-to-SQL model in our preliminary experiments, such as: 1) Similar to Bogin et al. (2019b), we utilize a separate graph encoder to conduct graph pruning ﬁrstly, and use another reﬁned graph encoder (the same architecture, e.g., RGAT) to jointly encode the pruned schema graph and the question."
+  },
+  {
+    "run_id": "formal-10",
+    "document_id": "doc-0006",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "• RGAT [60]: A relational graph attention network is pro- posed to make full use of the dependency label informa- tion, which is intuitively useful for the ABSA task."
+  },
+  {
+    "run_id": "formal-10",
+    "document_id": "doc-0006",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Sentences RAM TNet-AS MGAN R-GAT KGAN 1."
+  },
+  {
+    "run_id": "formal-10",
+    "document_id": "doc-0006",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Based on the table, we can obviously ﬁnd that the context-based models (e.g., RAM and TNet-AS) perform worse than the syntax-based method (R-GAT), which shows that the syntax-based methods could effectively encode the syntactic information, thus better establishing the connections between aspects and related opinion words."
+  },
+  {
+    "run_id": "formal-10",
+    "document_id": "doc-0006",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "(M) ATAE-LSTM 1.98 0.71 2.53 R-GAT 4.61 0.88 3.72 DM-GCN 7.04 2.25 8.80 KGAN (Ours) 4.41 1.31 3.62 subgraph-based models, indicating the efﬁciency of KGE method."
+  },
+  {
+    "run_id": "formal-10",
+    "document_id": "doc-0006",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "7 shows the details of KGAN and previous mod- els, including ATAE-LSTM, R-GAT, and DM-GCN."
+  },
+  {
+    "run_id": "formal-10",
+    "document_id": "doc-0006",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Compared to more recent models, i.e., R-GAT and DM-GCN, our KGAN could achieve better performance while preserving comparable or better latency."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0011",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "9) R-GAT (Wang et al., 2020) proposes a relational graph attention network to encode the new tree reshaped by an ordinary dependency parse tree."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0011",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "13) R-GAT+BERT (Wang et al., 2020) is the R- GAT model based on pre-trained BERT."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0011",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In GCN-based models, our SSEGCN learns structure information from local to global and considers aspect-related seman- tic information, and performs significantly better than the previous GCN-based models (i.e., CDT, TD-GAT, BiGCN, KuamGCN, R-GAT, DGEDT and DualGCN) that verifies the effectiveness of fusing syntactic and semantic information."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0012",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Eventually, the semantic hidden states are acquired after layer normal- ization and residual connection as ˜ H(l) S = LayerNorm( b H(l) S + FFN( b H(l) S )), (9) Structural Representation In each GRAPHIX Layer, structural representations are produced through the rela- tional graph attention network (RGAT) (Wang et al. 2020b) over the pre-defined question-schema heterogeneous graph."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0012",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "More impor- tantly, e Ni denotes the relational reception field, which is equal to the number of how many neighbors of ith node that RGAT will consider when updating representation of each node via message passing."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0012",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "The hidden states of the last layer of GRAPHIX-encoder can be represented as: h = EncΘ,Ψ (x, G) , (16) where G is the question-schema heterogeneous graph, the Ψ are the additional parameters of the RGAT, which are initial- ized randomly."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "3.3 Relational Graph Attention Network (RGAT) The Relational Graph Attention Network (RGAT) is proposed by Wang et al. (2020)."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In the RGAT model, they transform the dependency tree into an aspect-oriented dependency tree."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Speciﬁcally, the RGAT reserves syntactic tags for words with 1 tree-based distance to aspect, and assigns virtual tags to longer distance words, such as “2:con” for “A 2 tree-based distance connection”."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "the RGAT model not only exploits the topological structure of the dependency tree but also the tree- based distance between two words."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "It is worth noting that in experiments with the RGAT model, since the induced tree does not provide syntactic tags, we assign virtual tags for every dependency in a uniform way, which slightly damage the performance of model."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "However, this observation does not hold when the induced trees are used in a broader range of tree-based ALSC models, especially for the RGAT model in the bot- tom of Table 2."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "80.89 72.16 75.86 71.94 72.10 70.75 Left-chain 80.78 72.37 73.35 69.41 71.24 69.42 Right-chain4 80.78 72.37 73.35 69.41 71.24 69.42 BERT Induced Tree 80.98 72.04 73.82 69.35 72.10 69.90 RoBERTa Induced Tree 81.16 73.20 73.98 69.94 72.11 70.74 FT-BERT Induced Tree 81.33 73.57 74.96 70.93 72.54 70.75 FT-RoBERTa Induced Tree 82.40 73.69 76.95 73.21 73.84 71.43 RGAT Structure & Distance Wang et al. (2020) 83.30 76.08 77.42 73.76 75.57 73.82 Dep."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "86.30 80.0 79.80 75.60 77.90 75.40 RGAT ♯ Dep."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "87.41 81.07 84.16 81.18 76.63 75.60 FT-RoBERTa 87.35 80.85 84.01 81.08 77.02 75.52 RGAT Dep."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "It is worth noting that in RGAT Model reproduction, since the induced tree does not provide relation labels, we assign virtual relations for every depen- dency in a uniform way."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "81.6 61.0 75.5 63.0 85.0 59.0 Our RGAT Dep."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0013",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "88.36 75.72 86.4 76.8 91.51 77.32 FT-RoBERTa 88.1 75.54 86.69 77.42 91.44 78.13 RGAT Dep."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0018",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Con- sidering the relation between nodes in HINs, RGAT proposes two variants, Within-Relation Graph Attention (WIRGAT) and Across-Relation Graph Attention (ARGAT), under an additive and multiplicative logit construction (Busbridge et al, 2019)."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0018",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Relational graph attention networks play a significant role in some specific scenarios with rich relational structure information, such as knowledge graph (Nathani et al, 2019; Wu et al, 2021a; Zhang et al, 2021b), NLP (Wang et al, 2020a), CV (Li et al, 2019), and stock prediction (Cheng and Li, 2021)."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0018",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Hyper-GAT enhances the capacity of representation learning in high-order encoded by hyperedges with an attention module (Bai et al, 2021)."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0018",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In: International Conference on Learning Representations (ICLR2014), CBLS, April 2014, pp http–openreview Busbridge D, Sherburn D, Cavallo P, et al (2019) Relational graph attention networks."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0018",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In: Proceedings of the International Joint Conference on Artificial Intelligence (IJCAI) Wang K, Shen W, Yang Y, et al (2020a) Relational graph attention network for aspect-based sentiment analysis."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Two relational graph attention networks (RGANs) [59] are devised to model the structure of the node-centric graph and the edge-centric graph respectively, mapping the input heterogeneous graph into token representations."
+  },
+  {
+    "run_id": "formal-3",
+    "document_id": "doc-0019",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Wang, “Relational graph attention network for aspect-based sentiment analysis,” in Proc."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0020",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "• Graph neural networks: ASGCN (Zhang et al., 2019), BiGCN (Zhang and Qian, 2020), CDT (Sun et al., 2019), and RGAT (Wang et al., 2020)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0020",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "• Knowledge-enhanced methods: TransCap (Chen and Qian, 2019), BERT-SPC 3 (Devlin et al., 2019), CapsNet+BERT (Jiang et al., 2019), BERT-PT (Xu et al., 2019), BERT-ADA (Rietzler et al., 2020), and R-GAT+BERT (Wang et al., 2020)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0021",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "F1 AEN BERT (Song et al., 2019) 75.14 74.15 76.96 73.67 84.29 77.22 - - - - RGAT+BERT (Wang et al., 2020) 76.15 74.88 78.21 74.07 86.60 81.35 - - - - BERT-SPC (Devlin et al., 2019) 73.41 72.38 80.56 77.20 84.55 75.74 83.03 63.92 90.75 74.00 depGCN + BERT 75.58 74.58 81.19 77.67 85.00 78.79 85.23 70.13 91.56 77.31 kumaGCN + BERT 77.89 77.03 81.98 78.81 86.43 80.30 86.35 70.76 92.53 79.24 Table 4: Main results on ﬁve benchmark datasets when BERT is used."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0021",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Compared to the current state-of-the-art depen- dency tree based models RGAT+BERT, our model is better on TWITTER and LAP14."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0021",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "On REST14, the accuracy score of our model is comparable to RGAT+BERT without using dependency la- bel information."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0022",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Zhang et al. (2019) applies aspect-specific GCNs over dependency trees; (6) RGAT."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0023",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Wang et al. (2020a) constructs aspect-oriented dependency trees and proposes R-GAT, extending the graph attention net- work to encode graphs with labeled edges."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0023",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "R-GAT 86.60 81.35 78.21 74.07 - - 76.15 74.88 RGAT+ 86.68 80.92 80.94 78.20 84.52 83.74 76.28 75.25 DGEDT 86.30 80.00 79.80 75.60 - - 77.90 75.40 DualGCN 87.13 81.16 81.80 78.10 - - 77.40 76.02 SDGCN 83.57 76.47 81.35 78.34 - - - - InterGCN 87.12 81.02 82.87 79.32 - - - - Ours BiSyn-GAT 87.49 81.63 82.44 79.15 84.90 84.43 77.99 76.80 BiSyn-GAT+ 87.94 82.43 82.91 79.38 85.85 85.49 Table 2: Performance comparison of models on four datasets."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0023",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Two parsers are selected: (a) Stanford Parser (Manning et al., 2014), a well-known toolkit; it has transition- based dependency parser (Chen and Manning, 2014) and shift-reduce constituency parser (Zhu et al., 2013); (b) SuPar, which RGAT+ (Bai et al., 2020) and our proposed models adopt; it has deep biafﬁne dependency parser (Dozat and Manning, 2017) and neural CRF constituency parser (Zhang et al., 2020)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "To solve the problem, we investigate a novel relational graph attention network that integrates typed syntactic dependency information."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "We name our model relational graph attention network (RGAT)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Our code is released at https://github.com/muyeby/ RGAT-ABSA."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "It is mainly composed of three components: the Contextual Encoder, the Relational Graph Attention (RGAT) Encoder and the Classiﬁer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "RGAT encoder is a syntax based encoder which incorporates syntax information into the progress of sentence modeling, thus generates syntax-aware word embeddings."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "It consists of a contextual encoder (orange dotted frame), a RGAT encoder (blue dotted frame) and a classiﬁer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Relational Graph Attention Network A relational graph attention network (RGAT) aims to perform information exchange among words according to the syntactic dependency paths."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Compared with standard GAT networks, the RGAT method can additionally make use of the labeled relations (i.e., typed syntactic dependencies), thus generating more informative representations."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In this section, we start by introducing the baseline GAT model which operates on an unlabeled graph G = (V, A), and then present RGAT, which extends the GAT with the ability to model a labeled graph G = (V, A, R)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "2) Relational Graph Attention Network: The vanilla GAT mentioned above uses an adjacent matrix as structural information, thus omitting dependency label features."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "RGAT incorporates relational features into attention calculation and aggregation process to obtain more informative representa- tions."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "As shown in Figure 3, the RGAT calculates two attention 8We also tried other attention functions, where no signiﬁcant improvement founded."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "The attention distribution of RGAT model is a mixture of node-aware attention and relation-aware attention distribution."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In practice, the RGAT method calculates an unnormalized node-aware attention eN together with an unnormalized relation-aware attention eR simultaneously."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In order to learn deep features, we apply a stacked relational graph attention network with multiple layers."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Pooling and Feature Fusion With a contextual encoder (Section III-A) and a RGAT encoder (Section III-B), we obtain the contextual and syntax-aware target mention vectors, denoted as {hi, hi+1, ..., hi+m−1} and {ˆhi, ˆhi+1, ..., ˆhi+m−1}, respec- tively."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "For RGAT encoder, we use 5 attention heads in each layer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Name GloVe BERT Embedding layer 1/300 1/768 Contextual encoder layer 360/100 768/768 RGAT encoder layer 100/100 100/100 Feature fusion layer 200/50 868/868 Classiﬁer layer 50/3 868/3 - CapsNet [51] utilizes capsule networks [58] to model complicated relationships between target mentions and contexts."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "We ﬁrst compare RGAT with the baseline (Transformer), which replace RGAT with a Transformer network."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "RGAT signiﬁcantly (p < 0.01) improves the performance, with an accuracy improvement of 2.85 percent on average."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In addition, compared with recent work which takes dependency trees but without relation labels as input (AdaRNN, PhraseRNN, SynAttn, ASGCN, CDT, TD-GAT), RGAT also gives better results across all datasets."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In particular, RGAT outperforms the state-of-the-art CDT model by 1.25 and 1.97 points on Restaurant with regard to accuracy and F1, respectively."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "We consider three ablation baselines for comparison, including 1) Transformer: we replace the relational graph attention layers with self-attention layers."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Model Restaurant Twitter Accuracy Macro-F1 Accuracy Macro-F1 Transformer 80.78 72.10 72.78 70.23 GAT 82.41 75.10 73.75 71.58 GAT-Ratt 82.68 75.39 74.60 73.05 RGAT 83.55 75.99 75.36 74.15 Transformer-BERT 84.89 77.90 73.43 72.08 GAT-BERT 85.70 78.80 74.67 73.50 GAT-Ratt-BERT 86.13 79.61 75.35 74.27 RGAT-BERT 86.68 80.92 76.28 75.25 module of RGAT to test the effectiveness of the relation-aware attention independently."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Similar improvements are also observed for BERT based IEEE/ACM TRANSACTIONS ON AUDIO, SPEECH, AND LANGUAGE PROCESSING 8 0 10 20 30 40 50 60 Training epoch 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 Loss GAT RGAT GAT-BERT RGAT-BERT (a) 0 10 20 30 40 50 60 Training epoch 60 65 70 75 80 85 90 95 100 Accuracy(%) GAT RGAT GAT-BERT RGAT-BERT (b) Fig. 4."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "The learning curve of GAT, RGAT, GAT-BERT and RGAT-BERT on MAMS."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Effectiveness of RGAT for typed dependencies It can be observed that RGAT gives better results than GAT-Ratt and GAT on both datasets."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In particular, RGAT outperforms GAT- Ratt on Twitter by 0.76 percent and 1.1 percent with regard to accuracy and F1, respectively."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Similar trends can also be observed when comparing RGAT-BERT with GAT-BERT."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "We present the learning curves of GAT, RGAT, GAT-BERT and RGAT-BERT in Figure 4."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "It can be seen that RGAT gives consistently higher accuracy and lower loss compared with GAT."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Similarly, the results of RGAT-BERT are better than GAT-BERT."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Such results prove that RGAT(-BERT) is more powerful than GAT(-BERT) from another perspective."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "WE REPORT MEAN±std VALUE OF MULTIPLE RGAT LAYERS."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Dataset RGAT RGAT-BERT β1 β2 β1 β2 Restaurant 0.992±0.19 1.194±0.17 1.000±5e−5 1.000±3e−5 Twitter 0.973±0.04 1.080±0.05 1.000±2e−4 1.000±2e−4 MAMS 0.925±0.15 1.093±0.22 0.993±5e−4 1.000±3e−4 C."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Figure 5 gives the results of the RGAT model on the two benchmarks."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "The accuracy of RGAT decreases most rapidly when removing nsubj and amod relations, indicating that nsubj and amod carry most important information for classiﬁcation."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "RGAT-weighted factors achieves comparable performance to RGAT, and RGAT-BERT-weighted factors gives slightly lower results compared with RGAT-BERT."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Such results can explain why the performance of RGAT-weighted factors is comparable to RGAT, and further indicate that node attention is of equal importance to relation attention."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Impacts of Model Depth Figure 6 shows the accuracy curves for RGAT and RGAT- BERT on Restaurant."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "For RGAT, the initial accuracy is low and then increases along with the depth, reaching the best score of 83.55 with 6 layers."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In contrast to RGAT, RGAT-BERT reaches the best accuracy (86.68) faster with 2 layers, which can be because that implicate syntax contained in BERT allows faster information propagation."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Several samples, the numbers denote the attention weights given by RGAT (red) and GAT (blue)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "GAT gives a right sentiment in case 1 and a incorrect sentiment in case 2, while RGAT obtains the correct sentiment in both cases, which indicates that RGAT can differentiate similar structures, thanks to the use of dependency labels."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "In contrast, RGAT gives the correct result and the attention weight on the edge “as” cc −→“scallops” is close to zero."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "GAT’s attention weight on the edge “get” cc −→“menu” is 0.8 while that of RGAT is 0.5."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "However, the total number of parameters in RGAT does not increase signiﬁcantly."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "The main reason is that we use a small hidden size (100) in RGAT encoder."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0024",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "However, the encoding process of sentence and dependency tree are independent, so that the forward calculation and backward calculation of RGAT encoder and contextual encoder can be parallelized theoretically."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0025",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Then, we apply GNN Layer to update node rep- resentation through iterative message passing be- tween neighbors on the graph, while GNN is built on the RGAT (Wang et al., 2020a) and is a simpli- fication of Yasunaga et al. (2021)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Wang et al. (2020) reshaped the dependency trees and proposed a relational graph attention network to encode the syntax relation feature."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "BERT (Devlin et al., 2019) 77.29 73.36 82.40 73.17 73.42 72.17 BERT-PT (Xu et al., 2019a) 78.07 75.08 84.95 76.96 – – BERT-SPC (Song et al., 2019) 78.99 75.03 84.46 76.98 74.13 72.73 AEN-BERT (Song et al., 2019) 79.93 76.31 83.12 73.76 74.71 73.13 RGAT-BERT (Wang et al., 2020) 78.21 74.07 86.60 81.35 76.15 74.88 T-GCN (Tian et al., 2021) 80.88 77.03 86.16 79.95 76.45 75.25 Ours."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "• Pre-trained Models: Fine-tune BERT (De- vlin et al., 2019), BERT-PT (Xu et al., 2019a), BERT-SPC, AEN-BERT (Song et al., 2019), RGAT-BERT (Wang et al., 2020), T- GCN (Tian et al., 2021)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Second, by comparing non-speciﬁc BERT mod- els (i.e., BERT and BERT-PT) with task-speciﬁc models (e.g., RGAT-BERT) for ABSA, we ﬁnd that the task-speciﬁc BERT models perform better than the non-speciﬁc models."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Speciﬁcally, we can also observe the performance trend that T-GCN&RGAT- BERT >AEN-BERT>BERT-PT>BERT, which is consistent with the previous assumption that aspect- related information is the crucial inﬂuence factor for the performance of the ABSA model."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Finally, despite the outstanding performance of previous models, our DR-BERT still outperforms the most advanced baseline (i.e., T-GCN or RGAT- BERT) no matter in terms of Accuracy or F1-score."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "BERT-base RGAT-BERT DR-BERT Aspects: “system memory”(Neg.), “DDR5”(Pos.), “DDR3”(Neg.) Pos/Neg/Neg Neg/Pos/Pos Neg/Pos/Neg Sentence: It could be a perfect laptop if it would have faster system memory and its radeon would have DDR5 instead of DDR3."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "4.7 Error Analysis Table 4 displays three review examples and their prediction results by BERT, RGAT-BERT, and our DR-BERT."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "While RGAT-BERT can alleviate the problem to a certain extent, it is also hard to predict the accurate sentiment label with few dependency relations."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0027",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Therefore, RGAT-BERT makes a wrong sentiment prediction."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Also we explore the differences when additionally using the PLM representations, i.e., BERT13, including PT+BERT [77], TD-LSTM+BERT, CapNet+BERT, ASGCN+BERT, RGAT+BERT."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "SemEval ARTS MAMS Res Lap Res Lap Res • Training with L𝑒+𝑐 TD-LSTM 79.65† 74.88† 46.85† 54.32† 48.55† GCAE 81.42† 75.41† 50.47† 52.40† 52.02† CapNet 81.69† 76.10† 47.78† 56.85† 52.63† ASGCN 82.02† 76.49† 55.46† 67.85† 54.22† RGAT 83.02† 76.28† 53.91† 63.47† 53.28† Ours 83.98‡ 77.07‡ 58.20‡ 70.68‡ 56.53‡ Ours(w/o s.l.) 82.16‡ 76.50‡ 54.56‡ 69.56‡ 54.70‡ Ours(w/o a.) 83.65‡ 76.95‡ 57.92‡ 70.44‡ 55.00‡ Ours(w/o Trm) 83.31‡ 76.88‡ 57.70‡ 70.32‡ 55.13‡ Avg."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "82.32 76.28 53.65 63.99 53.56 • Training with L𝑎+𝑐 TD-LSTM 80.67† 75.23† 48.61† 55.11† 49.34† GCAE 81.83† 75.83† 52.42† 53.22† 53.83† CapNet 81.96† 76.76† 50.03† 58.23† 52.95† ASGCN 82.35† 76.89† 56.74† 68.50† 54.87† RGAT 83.64† 76.79† 55.62† 64.72† 53.94† Ours 84.45‡ 77.53‡ 60.39‡ 71.21‡ 57.02‡ Ours(w/o s.l.) 82.58‡ 76.95‡ 56.82‡ 70.14‡ 55.06‡ Ours(w/o a.) 83.90‡ 77.32‡ 59.35‡ 71.02‡ 56.79‡ Ours(w/o Trm) 83.72‡ 77.06‡ 58.45‡ 70.75‡ 56.21‡ Avg."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "76.04 78.23(+2.19) 72.26 75.89(+3.63) • w/ BERT CapNet+BERT 83.39† 84.72(+1.33)† 79.18† 82.48(+3.30)† BERT+Xu 82.52† 84.65(+2.13)† 79.38† 82.67(+3.29)† PT+BERT 83.10† 84.88(+1.78)† 80.07† 83.24(+3.17)† RGAT+BERT 83.93† 85.15(+1.22)† 80.48† 83.45(+2.97)† Ours+BERT(L𝑒) 84.23‡ 86.04(+1.81)‡ 81.56‡ 84.66(+3.10)‡ Ours+BERT(L𝑎) - 86.78‡ - 85.47‡ Ours+BERT(L𝑒+𝑐) - 86.45‡ - 85.02‡ Ours+BERT(L𝑎+𝑐) - 87.12‡ - 86.93‡ Avg."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Random-tree KumaGCN DGEDT RGAT TD-GAT ASGCN Ours w/o s.l."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Previously we compare the perfor- mances of several syntax-based models, e.g., ASGCN [81], TD-GAT [31], RGAT [68], and our model."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "On the Robustness of Aspect-based Sentiment Analysis: Rethinking Model, Data and Training 1:23 93.4 80 70 60 50 40 10 20 30 40 50 60 RGAT TD-GAT ASGCN Ours ARTS-Laptop 93.4 80 70 60 50 40 10 20 30 40 50 LAS of syntax parser (%) Accuracy (%) ARTS-Restaurant Fig. 10."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "RGAT reshapes the original syntax tree into new one rooted at a target aspect."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "And RGAT gives the strongest performance on REVNON test, while DGEDT is most reliable on RWTBG test."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "For example, RGAT, ASGCN and our USGCN-based model gives much lower deviations than other models."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Interestingly, the RGAT model performs the worst when the syntax 15We normalize each value by dividing the max one on each sub set."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0028",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "1:24 Fei, et al. 65 70 75 80 60 65 70 PLM ASGCN TD-GAT RGAT Our 50 55 60 ARTS-Laptop Accuracy (%) ARTS-Restaurant MAMS Model+BERT BERT+A.O.MLM Model+RoBERTa RoBERTa+A.O.MLM Fig. 11."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0029",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "And we compare the proposed BERT4GCN with a se- ries of baselines and state-of-the-art models, in- cluding LSTM, BERT-SPC (Song et al., 2019), RoBERTa-MLP (Dai et al., 2021), MemNet (Tang et al., 2016), IAN (Ma et al., 2017), AOA (Huang et al., 2018), AEN-BERT (Song et al., 2019), CDT (Sun et al., 2019), BERT+GCN, ASGCN and ASGCN-BERT (Zhang et al., 2019), RGAT and RGAT-BERT (Wang et al., 2020), and DGEDT- BERT (Tang et al., 2020)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0031",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "[Wang et al., 2020] Kai Wang, Weizhou Shen, Yunyi Yang, Xiaojun Quan, et al. Relational graph attention network for aspect-based sentiment analysis."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0033",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "By deploying a relational graph attention network (R-GAT) that operates on this refined tree structure, their method more accurately identifies connections between aspects and opinion words, leading to notable improvements in senti- ment analysis performance on prominent ­datasets63."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0035",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Aspect-Based Sentiment Analysis with GNNs Wang et al. (2020) propose R-GAT, a tailored graph atten- tion network (GAT) (Velickovic et al. 2018) to leverage the edge features, and using both the dependency relation at- tention and the normal attention parallelly; besides, they re- shape and prune the syntax tree before fed to the network."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0035",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Note that for the ABSA task at hand, the previous GNNs such as R-GAT (Wang et al. 2020), DualGCN (Li et al. 2021a), SSEGCN (Zhang, Zhou, and Wang 2022) and AG- VSR (Feng et al. 2022) all employ no more than 2 layers in most cases."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0035",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "Methods with both GNN and BERT including BERT4GCN (Xiao et al. 2021), T-GCN (Tian, Chen, and Song 2021), Sentic GCN (Liang et al. 2021), R-GAT, DualGCN, DGEDT, SSEGCN and AG-VSR."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0035",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "From Figure 5, we can see the performance of R-GAT, Dual- GCN, TextGIN and Transformer all drop dramatically with the depth increasing, while that of our TextGT keeps at a high level steadily."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0035",
+    "cited_paper_id": "openalex:W3035529900",
+    "quote": "1 2 3 4 5 6 7 8 9 model depth 50 55 60 65 70 75 80 85 90 95 accuracy TextGT R-GAT DualGCN TextGIN Transformer Figure 5: Depth study on Laptop."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0041",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Subsequent work follows our work to further explore the performance of ChatGPT, Gao et al. (2023) and Lu et al. (2023a) introduce new infor- mation (e.g., POS or multilingual dictionaries), He et al. (2023) proposed a CoT-like framework to generation human-like translation."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0047",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Other works focused on training models for trans- lation refinement (Xu et al., 2023b; Koneru et al., 2023; Alves et al., 2024; Wang et al., 2024; Feng et al., 2024; Treviso et al., 2024), but most rely on external evaluation models and emphasize post- editing rather than comprehensive self-refinement."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Achieving effective performance in these tasks requires models not only to comprehend task-related knowledge and interpret environmental cues, but also to engage in forward-looking planning to an- ticipate future consequences of their deci- sions (Wang et al., 2024b; Xi et al., 2023)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "To this end, we draw inspiration from process supervision in LLM reasoning and explore the use of process reward models (PRMs) to guide the search and exploration of LLM agents (Li and Li, 2024; Lightman et al., 2024; Setlur et al., 2024; Uesato et al., 2022; Wang et al., 2024c)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Previous methods for training PRMs often depend on either expert annotations or extensive Monte Carlo-based (MC-based) sampling for estimation, both of which are costly in real-world scenarios (Luo et al., 2024; Wang et al., 2024c)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "To scale the training data ac- quisition efficiently, we employ an automated Temporal Difference-based (TD-based) method with Generalized Advantage Estimation (GAE) (Schulman et al., 2016), which is more efficient than pre- vious MC-based methods (Wang et al., 2024c), and provides a better trade-off between variance and bias in estimation (Schulman et al., 2016)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Process Reward Model (PRM) A PRM evaluates actions or intermediate states along a trajectory (Lightman et al., 2024; Wang et al., 2024c; Zhang et al., 2024a)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "PRMs are trained using step-level annotations that assign labels to intermediate actions, and models are optimized to predict these labels (Lightman et al., 2024; Luo et al., 2024; Wang et al., 2024c)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Previous methods for training PRMs often require expert annotations or a large amount of Monte Carlo-based (MC-based) sampling for estimation, both of which are costly (Lightman et al., 2024; Luo et al., 2024; Wang et al., 2024c)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "MC-based estimation A common method for automatically estimating the Q-value of an action is based on Monte Carlo (MC) sampling (Luo et al., 2024; Wang et al., 2024c)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "We also include MC-based method Math-Shepherd (Wang et al., 2024c) to estimate Q-Value of each step in §5.4."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "This aligns with the findings of Wang et al. (2025c), and may be attributed to issues such as false positives or reward hacking (Wang et al., 2024a), which could limit their effectiveness in future RL and self-improvement-based methods for training better agents."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Following Math-Shepherd (Wang et al., 2024c), we formulate math reasoning as multi-turn decision making: at step 𝑡, the partial solution is defined as the state 𝑠𝑡and the next reasoning step is the action 𝑎𝑡."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "PRMs can provide dense reward signals to help LLMs in RL and test-time search or re-ranking (Snell et al., 2024), and are widely used in LLM reasoning (Li and Li, 2024; Lightman et al., 2024; Wang et al., 2024c; Yu et al., 2024)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0048",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Therefore, recent work has explored automated annotating methods based on Monte Carlo sampling to reduce the cost (Li and Li, 2024; Wang et al., 2024c)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0053",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Wang, ‘‘Exploring human-like translation strategy with large language models,’’ 2023, arXiv:2305.04118."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0053",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Tao, ‘‘Error analysis prompting enables human-like translation evaluation in large language models: A case study on ChatGPT,’’ 2023, arXiv.2303.13809."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0061",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "LRMs to address challenges like contextual co- herence, cultural intentionality, and compositional generalization, making them more robust and inter- pretable than traditional LLMs (Wang et al., 2024a; Chen et al., 2025)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0061",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "We investigate various translation scenarios to demonstrate the superiority of LRMs, including styl- ized translation (Wang et al., 2022; Sennrich et al., 2016), document-level translation (Wang et al., 2024b), and multi-modal translation (Sulubacak et al., 2020)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0068",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "As the requirements for translation quality continues to rise, translated results need to be not only adequate but also fluent and elegant (Wang et al., 2024; * Corresponding author."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0068",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "6 Experiment Setup 6.1 Comparing Systems RAT is compared with various translation methods, including Zero-shot (Wei et al., 2022), 5-shot (Hendy et al., 2023), Rerank (Moslem et al., 2023a), Refine (Chen et al., 2023), MAD (Liang et al., 2023), EAPMT (Wang et al., 2024), and Dual-Reflect (Chen et al., 2024a)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0068",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "• EAPMT (Wang et al., 2024) leverages the explanation of monolingual poetry as guidance information to achieve high-quality translations from Chinese poetry to English poetry."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0072",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "https://aclanthology.org/2024.eamt-1.17/ [86] He, Z., Liang, T., Jiao, W., Zhang, Z., Yang, Y., Wang, R., Tu, Z., Shi, S., Wang, X.: Exploring human-like translation strategy with large language mod- els."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0072",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "https://aclanthology.org/2023.wmt-1.100/ [166] Lu, Q., Qiu, B., Ding, L., Zhang, K., Kocmi, T., Tao, D.: Error analysis prompt- ing enables human-like translation evaluation in large language models."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0086",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "SG-Net (Zhang et al., 2020) incorporates explicit syntactic constraints into attention mechanism in order to guide the text modeling with syntax."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "1 SG-Net: Syntax Guided Transformer for Language Representation Zhuosheng Zhang, Yuwei Wu, Junru Zhou, Sufeng Duan, Hai Zhao*, Rui Wang Abstract—Understanding human language is one of the key themes of artiﬁcial intelligence."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "In detail, for self-attention network (SAN) sponsored Transformer-based encoder, we introduce syntactic dependency of interest (SDOI) design into the SAN to form an SDOI-SAN with syntax-guided self-attention."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Syntax-guided network (SG-Net) is then composed of this extra SDOI-SAN and the SAN from the original Transformer encoder through a dual contextual architecture for better linguistics inspired representation."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "The proposed SG-Net is applied to typical Transformer encoders."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Extensive experiments on popular benchmark tasks, including machine reading comprehension, natural language inference, and neural machine translation show the effectiveness of the proposed SG-Net design."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "This paper extends the previous syntax-guided attention method to natural language comprehension, in- ference, and generation tasks."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "(a) Example of syntax-guided span-based QA."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "With the guidance of syntactic structure clues, the syntax-guided method could give more accurate attentive signals and reduce the impact of the noise brought about by lengthy sentences."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "In this paper, we extend the self-attention mechanism with syntax-guided constraint, to capture syntax related parts with each con- cerned word."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "To effectively accommodate such SDOI information, we propose a novel syntax-guided network (SG-Net), which fuses the original SAN and SDOI-SAN, to provide more lin- guistically inspired representation to comprehend language hierarchically."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "The contribution of this paper is three-fold: 1) We propose a novel syntax-guided network (SG-Net) that induces explicit syntactic constraints to Transformer architectures for learning structured representation."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "We can easily apply syntax-guided constraints in an encoder by adding an extra layer with the SDOI mask, which makes it easy enough to be applicable to other systems."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Following this line, we extract context-sensitive syntactic features and take pre-trained BERT as our backbone encoder to verify the effectiveness of our proposed SG-Net."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "In this work, we form a general approach to beneﬁt from syntax-guided representations, which is the ﬁrst attempt for the SAN architecture improvement in Transformer encoder to our best knowledge."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Symbol Meaning T Input text sequence X Embedding of the input sequence H Contextual representation from the encoder M SDOI mask H’ Output of the syntax-guided layer ¯H Output of the context aggregation FFN Feedforward Network MultiHead Multihead attention layer For the application, our method is lightweight and easy to cooperate with other neural models."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Without the need for architecture modiﬁcations in existing models, we can easily apply syntax-guided constraints in an encoder by adding an extra layer fed by the output representation of the encoder and the SDOI mask, which makes it easy enough to be applicable to other systems."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "3 SYNTAX-GUIDED NETWORK Our goal is to design an effective neural network model that makes use of structured linguistic information as ef- fectively as possible."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Our model ﬁrst directly takes the output representations from an SAN-empowered Transformer-based encoder, then builds a syntax-guided SAN from the SAN representations."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "At last, the syntax-enhanced representations are fused from the syntax-guided SAN and the original SAN and passed to task-speciﬁc layers for ﬁnal predictions."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "3.2 Syntax-Guided self-attention Layer Our syntax-guided representation is obtained through two steps."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Firstly, we pass the encoded representation from the Transformer encoder to a syntax-guided self-attention layer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "In this work, we ﬁrst pre-train a syntactic dependency parser to annotate the dependency structures for every sentence, which are then fed to SG-Net as guidance of token- aware attention."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "The SDOI of these special tokens is themselves alone in our implementation, which means these tokens will only attend to themselves in the syntax-guided self-attention layer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "In SG-Net, there is only one extra attention layer compared with multi-layer Transformer architecture."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "(7) We then multiply attention weight A′ i by V ′ i to obtain the syntax-guided token representations: W ′ i = A′ iV ′ i ."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "3.3 Dual Context Aggregation Considering that we have two representations now, one is H = {h1, h2, ..., hn} from the Transformer encoder, the other is H′ = {h′ 1, h′ 2, ..., h′ n} from syntax-guided layer from the above part."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Here, we formulate our model for both of the two tasks and feed the output from the syntax-guided network to task layers according to the speciﬁc task."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Thus the sequence is fed to the BERT encoder mentioned above to obtain the contextualized representation H, which is then passed to our proposed syntax-guided self-attention layer and aggregation layer to obtain the ﬁnal syntax-enhanced representation ¯H."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "In detail, we employ a parallel MRC model (i.e., SG-Net) whose training objective is to measure the answerablity of the given questions."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "We introduce the syntax-guided self-attention layer in the encoder in the same way as the other tasks."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "In SG-Net, to avoid the harm to the advanced subword- based strong Transformer baseline, we transform the word- level parsing structures into subword-level to ensure that the SDOI mask is in the same shape as the subword se- quence shape."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Model RACE-M RACE-H RACE Human Performance Turkers 85.1 69.4 73.3 Ceiling 95.4 94.2 94.5 Existing systems GPT [2] 62.9 57.4 59.0 RSM [78] 69.2 61.5 63.8 BERT [79] 75.6 64.7 67.9 OCN [79] 76.7 69.6 71.7 DCMN [80] 77.6 70.1 72.3 XLNet[21] 85.5 80.2 81.8 ALBERT[23] 89.0 85.5 86.5 BERT Baseline 78.4 70.4 72.6 SG-Net on BERT 78.8 72.2 74.2 ALBERT Baseline 88.7 85.6 86.5 SG-Net on ALBERT 89.2 86.1 87.0 TABLE 4 Accuracy on the SNLI test set."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Model Acc Existing systems GPT [2] 89.9 DRCN [81] 90.1 MT-DNN† [63] 91.6 SemBERT† [4] 91.6 Our implementation BERT Baseline 91.5 SG-Net 91.8 ALBERT Baseline 92.6 SG-Net on ALBERT 92.9 ensemble ones."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "It also outperforms all the pub- lished works and achieves the 2nd place on the leaderboard when submitting SG-NET."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "With the more powerful ALBERT, SG-Net still obtains improvements and also outperforms all the published works."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Besides published works, we also list competing systems on the SQuAD leaderboard at the time of submitting SG-Net (May 14, 2019)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "9 2 4 6 8 10 12 14 16 18 20 22 24 26 28 60 80 100 Question Length Accuracy SG-Net BERT (a) Split by equal range of question length 4 5 6 7 8 9 10 1112 13151828 75 80 85 90 Question Length Accuracy SG-Net BERT (b) Split by equal amount of questions Fig. 4."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "10 20 30 40 50 60 70 80 80+ 15 20 25 Sentence Length BLEU SG-Net Transformer (a) Word-level NMT 10 20 30 40 50 60 70 80 80+ 25 30 35 40 Sentence Length BLEU SG-Net Transformer (b) Subword-level NMT Fig. 5."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Model Word Subword Existing systems Transformer [72] - 27.3 SDAtt [50] 20.36 - Our implementation Transformer 22.06 27.31 SG-Net 23.02++ 27.68+ in the test set."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "6.2 Natural Language Inference Table 4 shows SG-Net also boosts the baseline BERT, and achieves a new state-of-the-art on SNLI benchmark."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Then we calculate the exact match accuracy of the baseline and SG-Net per group, as shown in Figure 4."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Visualization of the vanilla BERT attention (left) and syntax-guided self-attention (right)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "For the syntax-guided self-attention, the columns with weights represent the SDOI for each word in the row."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "We observe that the performance of the baseline drops heavily when encountered with long questions, especially for those longer than 20 words while our proposed SG-Net works robustly, even showing a positive correlation between accuracy and length."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "We also ﬁnd that SG-Net shows relatively greater advance for the passage-level task than that of sentence- level, in which there are always hundreds of words in an input sentence for passage-level MRC, which would require the stronger capacity of long-dependency, as well as structure modeling."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "7.2 Visualization To have an insight that how syntax-guided attention works, we draw attention distributions of the vanilla attention of the last layer of BERT and our proposed syntax-guided self- attention,11 as shown in Figure 6."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "So these special tokens will have a value of 1 as weights over themselves in syntax-guided self-attention, and we will mask these weights in the following aggregation layer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Model EM F1 baseline 84.1 86.8 + Vanilla attention only 84.2 86.9 + Syntax-guided attention only 84.4 87.2 + Dual contextual attention 85.1 87.9 Concatenation 84.5 87.6 Bi-attention 84.9 87.8 are highlighted, and (the) Missouri, and Compromise in the passage are also paid great attention, which is exactly the right answer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "The visualization veriﬁes that beneﬁting from the syntax-guided attention layer; our model is effective at selecting the vital parts, guiding the downstream layer to collect more relevant pieces to make predictions."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "7.3 Dual Context Mechanism Evaluation In SG-Net, we integrate the representations from syntax- guided attention layer and the vanilla self-attention layer in dual context layer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "2) Syntax-guided attention only that adds an extra syntax-guided layer after the BERT output."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "3) Dual contextual attention that is ﬁnally adopted in SG-Net as described in Section 3.2."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "It is reasonable that syntax-guided attention only is also trivial since it only considers the syntax related parts 11 TABLE 7 Eight probing tasks [82] to study what kind of properties are captured by the encoders."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Model Syntactic Semantic TrDep ToCo BShif Tense SubN ObjN SoMo CoIn Baseline 28.34 58.33 76.34 80.66 77.28 76.32 64.42 67.51 SG-Net 30.02++ 60.42++ 76.63 80.52 77.72+ 76.83+ 64.38 67.23 TABLE 9 The comparison of answers from baseline and our model."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "In these examples, answers from SG-Net are the same as the ground truth."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Question Baseline SG-Net When did Herve serve as a Byzantine general?"
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Regarding the syntactic properties, our model achieves statistically signiﬁcant improvement on the TrDep and ToCo tasks, which demonstrates that the syntax-guided model could help identify and represent the sentence structure and constituents, which discloses that SG-Net might learn better syntax-aware information with the syntax-constrained SAN design."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "7.5 Model Prediction To have an intuitive observation of the predictions of SG- Net, we show a list of prediction examples on SQuAD 2.0 from baseline BERT and SG-Net in Table 9."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "This stable performance can be attributed to dual attention design, i.e., the concatenation operation of BERT hidden states and pruned syntax-guided layer repre- sentation, in which the downgraded parsing representation (even noisy) would not affect the former one intensely."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "12 7.7 Model Efﬁciency There are two aspects that contribute to the overall model computation: 1) preprocessing: the syntactic parsing on our task datasets; and 2) model training: training SG-Net for our tasks."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "The training computation speeds of SG-Net and the baseline are basically the same (1.18 vs. 1.17 batches per second, batch size=32, max sequence length=128)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Compared with the traditional methods, SG-Net has the following advantages: 1."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Compared with the traditional pro- cessing of tree-based networks, SG-Net keeps the paral- lelism of Transformer with minor revisions in the archi- tecture."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "SG-Net makes full use of the structure of Transformer, and the change has little damage to Trans- former and can be fully integrated into Transformer."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "First, SG-Net can only be used in Transformer architectures that rely on self-attention mechanisms."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Third, compared with the traditional method, SG-Net requires high-precision syntax, and the wrong syn- tax will cause great damage."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "9 CONCLUSION This paper presents a novel syntax-guided framework for enhancing strong Transformer-based encoders."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0087",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Thus, we adopt a dual contextual architecture called syntax-guided network (SG-Net) which fuses both the original SAN representations and syntax-guided SAN representations."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0092",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "It can be seen that our 2https://spacy.io/ 3https://github.com/cooelf/SG-Net 4https://github.com/strubell/LISA 648 CoLA SST-2 CoNLL-2003 FCE (M2) Models Params Avg."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0100",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Zhao, “SG-Net: Syntax- guided machine reading comprehension,” 2019."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0104",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "Visualization of Syntax-guided Attention (left) and Adaptive Bidirectional Attention (right)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0104",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "For Syntax-guided attention, who focuses on Michael and 23, and there is a great similarity between 23 and 24, which would mislead the model to make the wrong judgment."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0104",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "VISUALIZATION In this component, to have an insight that how Adaptive Bidi- rectional Attention works, we draw attention distributions of the Syntax-guidedAttention of SGNet [20] and our proposed Adaptive Bidirectional attention, as shown in Figure 4."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0104",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "[20] Zhuosheng Zhang, Yuwei Wu, Junru Zhou, Sufeng Duan, Hai Zhao, and Rui Wang, “Sg-net: Syntax-guided machine reading comprehension,” in AAAI."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0107",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "SG-Net [40] integrates the syntax information into the self- attention module to improve the performance, but it does not show the potential on tackling the logical information."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0126",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Recent research also studies various behaviors and biases in LLMs that are different from human reasoning, such as reversal curse (Berglund et al., 2024; Grosse et al., 2023), order and position bias (Wang et al., 2024b; Pezeshkpour & Hruschka, 2024), option ID bias in multiple-choice question tasks (Zheng et al., 2024), premise order bias (Chen et al., 2024), susceptibility to distraction by irrelevant context (Shi et al., 2023)."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0127",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "MMT is a highly challenging task (Wang et al., 2024b; Huang et al., 2024a; Gao et al., 2024; Wu et al., 2024; Chen et al., 2024a), requiring models not only to achieve semantic alignment across languages but also to ensure translation accuracy in aspects such as commonsense reasoning, historical and cultural context, and terminology."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0127",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "Wang et al., 2024a proposed the DRT-o1 model, applying long CoT to MT, showing superior translation capabilities, especially with literature texts involving metaphors and similes."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0127",
+    "cited_paper_id": "openalex:W4392616472",
+    "quote": "DRT-o1-14B (Wang et al., 2024a) is a reasoning translation model, focusing on English-to-Chinese translation task."
+  },
+  {
+    "run_id": "framework-baseline-10",
+    "document_id": "doc-0132",
+    "cited_paper_id": "openalex:W2998665041",
+    "quote": "SG-Net (Zhang et al. 2020c) presented a dependency-of-interest masking strategy to use syntax information as a constraint for better linguistics inspired representation."
+  }
+]
