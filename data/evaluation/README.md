@@ -49,13 +49,13 @@
 
 ## 当前规模（2026-12-12）
 
-`citation_evidence_labeled.jsonl` 共 **102 条**，全部为 AI 复核标注
+`citation_evidence_labeled.jsonl` 共 **120 条**，全部为 AI 复核标注
 （`label_source=ai_review`），不是严格人工 gold label。
 
 分布：
 
-- adoption=true：6 条；
-- sentiment=positive：9 条；
+- adoption=true：11 条；
+- sentiment=positive：11 条；
 - sentiment=negative：3 条；
 - 其余为 neutral/background；
 - 类别覆盖：background、target_description、baseline、survey、adoption、
