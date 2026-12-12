@@ -38,6 +38,10 @@
 
 ## 待标注文件
 
-`to_label.csv` 目前有 19 条来自 `formal-15` / `formal-16` 的去重证据，
-`adoption_label` / `sentiment_label` 留空，供人工填写。填完后可以追加到
-`citation_evidence_labeled.jsonl`，再用 `scripts/evaluate_labeled.py` 评测。
+`to_label.csv` 目前有 19 条来自 `formal-15` / `formal-16` 的去重证据。
+我已按同一复核口径填了 **AI 预标注**（`label_source=ai_prelabel`），
+但它们不是人工 gold label，需要你们逐条确认或修改。
+
+确认后把 `label_source` 改成 `human`，或直接在 CSV 里改
+`adoption_label` / `sentiment_label`，再追加到 `citation_evidence_labeled.jsonl`。
+评测脚本默认只统计人工标注；加 `--include-prelabel` 会同时报告预标注指标。
