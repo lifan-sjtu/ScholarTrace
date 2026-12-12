@@ -229,7 +229,9 @@ class Controller:
 
             if not result.ok:
                 progressed = False
-            if decision.action == ActionName.FINISH.value or state.finished:
+            # 只有状态真正标记 finished 才退出；被覆盖守卫拦截的 finish
+            # 只返回 no_op 提示，不能因为 action 名字就结束运行。
+            if state.finished:
                 break
             if progressed:
                 # 只有真正产生新进展才清零，避免“失败→重试→失败”被误判为正常。

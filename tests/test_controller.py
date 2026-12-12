@@ -173,3 +173,47 @@ def test_finish_blocked_when_coverage_insufficient() -> None:
         config=_config(), registry=default_registry(), llm=RuleBasedLLM([], fallback={"action": "finish"})
     )
     assert controller._finish_blocked(state) is True
+
+
+def test_blocked_finish_does_not_mark_state_finished() -> None:
+    from scholartrace.core.controller import Controller
+    from scholartrace.schemas import Decision
+    from scholartrace.tools.base import ToolResult
+
+    state = ResearchState.model_validate(
+        {
+            "run_id": "t-blocked-finish",
+            "stage": "citation_analysis",
+            "representative_papers": [
+                {"paper_id": "openalex:W1", "title": "Paper 1"},
+                {"paper_id": "openalex:W2", "title": "Paper 2"},
+            ],
+            "documents": [
+                {
+                    "document_id": f"doc-{index:04d}",
+                    "paper_id": f"openalex:C{index}",
+                    "version": "oa_pdf",
+                    "url": "https://example.org/a.pdf",
+                    "sha256": "0" * 64,
+                    "parser": "pymupdf",
+                    "parse_status": "parsed",
+                }
+                for index in range(5)
+            ],
+        }
+    )
+    controller = Controller(
+        config=_config(), registry=default_registry(), llm=RuleBasedLLM([], fallback={"action": "finish"})
+    )
+    decision = Decision(
+        decision_id="d0000",
+        step=0,
+        stage=state.stage,
+        action="finish",
+        arguments={"reason": "提前结束"},
+        reason="提前结束",
+    )
+    result = ToolResult(tool="finish", ok=True, data={"finished": True, "reason": "提前结束"})
+    controller._apply(state, decision, result)
+    assert state.finished is False
+    assert controller._last_observation["data"]["no_op"] is True
