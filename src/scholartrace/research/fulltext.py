@@ -47,6 +47,7 @@ _CITATION_CUE = re.compile(
     r")"
 )
 _HEADING_START = re.compile(r"^\s*\d+(?:\.\d+)*\s")
+_METHOD_CUE = re.compile(r"\brgats?\b|r-gat|\bsg-net\b|syntax-guided", re.IGNORECASE)
 
 
 def _sentence_slice(text: str, needle_at: int) -> tuple[int, int]:
@@ -189,7 +190,14 @@ def citation_needles(title: str, *, first_author_surname: str | None = None, yea
     if title:
         needles.append(title)
         if ":" in title:
-            needles.append(title.split(":", 1)[0].strip())
+            prefix, rest = title.split(":", 1)
+            needles.append(prefix.strip())
+            # 冒号后的副标题也可能被正文单独引用（如 SG-Net 的
+            # “Syntax-Guided ...”），只加冒号前缀会漏掉这类句子。
+            needles.append(rest.strip())
+            head = rest.strip().split(" ")[0] if rest.strip() else ""
+            if len(head) >= 4:
+                needles.append(head)
         words = title.split()
         if len(words) > 8:
             needles.append(" ".join(words[:8]))
@@ -269,7 +277,9 @@ def find_mentions(
     normalised: list[tuple[str, str]] = []
     for needle in needles:
         key = re.sub(r"\s+", " ", needle).strip().lower()
-        if len(key) >= 8:
+        # 方法名/模型名可能很短（SG-Net、R-GAT），不能一律按 8 字符截断；
+        # citation_needles 只会加入标题、冒号前缀和作者-年份，短 needle 也是安全线索。
+        if len(key) >= 4:
             normalised.append((needle, key))
 
     for needle, key in normalised:
@@ -285,7 +295,7 @@ def find_mentions(
             clause_start, clause_end = _sentence_slice(segment, index - start)
             start, end = start + clause_start, start + clause_end
             quote = combined[start:end].strip().replace(_SENTINEL, ".")
-            has_cue = bool(_CITATION_CUE.search(quote))
+            has_cue = bool(_CITATION_CUE.search(quote) or _METHOD_CUE.search(quote))
             if (
                 quote
                 and len(quote) <= max_quote

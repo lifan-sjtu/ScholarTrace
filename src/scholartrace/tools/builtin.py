@@ -893,9 +893,8 @@ class LocateCitationTool(MatchReferenceTool):
         )
         pair = f"{document_id}|{paper_id}"
         if not marker and any(
-            gap.type == GapType.SEMANTIC_UNCLEAR
+            gap.type in {GapType.SEMANTIC_UNCLEAR, GapType.REFERENCE_AMBIGUOUS}
             and gap.target_id == pair
-            and gap.status == GapStatus.OPEN
             for gap in state.gaps
         ):
             return ToolResult(

@@ -63,3 +63,21 @@ def test_open_access_pdf_prefers_oa_url() -> None:
     }
     assert open_access_pdf(work) == "https://example.org/b.pdf"
     assert open_access_pdf({"open_access": {}, "locations": [{"landing_page_url": "https://x/page"}]}) is None
+
+
+def test_citation_needles_for_sgnet_include_subtitle_head() -> None:
+    needles = citation_needles(
+        "SG-Net: Syntax-Guided Machine Reading Comprehension",
+        first_author_surname="Wang",
+        year=2020,
+    )
+    lower = [item.lower() for item in needles]
+    assert "sg-net" in lower
+    assert "syntax-guided" in lower
+
+
+def test_find_mentions_accepts_short_method_name() -> None:
+    text = "Syntax-Guided networks such as SG-Net are strong baselines."
+    mentions = find_mentions([PageText(1, text)], ["SG-Net", "Syntax-Guided"], per_needle=1)
+    assert mentions
+    assert "SG-Net" in mentions[0].quote

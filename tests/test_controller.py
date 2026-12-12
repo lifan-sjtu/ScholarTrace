@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 import pytest
 
 from scholartrace.config import BudgetConfig, Config, RunSettings
@@ -97,3 +99,60 @@ def test_invalid_decision_exception() -> None:
     )
     with pytest.raises(InvalidDecision):
         controller._validate({"action": "finish"}, ResearchState(run_id="t-x"), step=0)
+
+
+def test_relevant_citations_balances_representative_papers() -> None:
+    citations = [
+        {
+            "citation_id": f"cit-{index:04d}",
+            "cited_paper_id": "openalex:W1" if index < 50 else "openalex:W2",
+            "citing_paper_id": f"openalex:C{index}",
+            "source": "openalex",
+        }
+        for index in range(100)
+    ]
+    state = ResearchState.model_validate(
+        {"run_id": "t-relevant", "candidate_citations": citations}
+    )
+    selected = Controller._relevant_citations(state)
+    counts = Counter(item.cited_paper_id for item in selected)
+    assert counts["openalex:W1"] == 15
+    assert counts["openalex:W2"] == 15
+
+
+def test_pending_pairs_skip_exhausted_locate_gaps() -> None:
+    state = ResearchState.model_validate(
+        {
+            "run_id": "t-pending",
+            "documents": [
+                {
+                    "document_id": "doc-0001",
+                    "paper_id": "openalex:C1",
+                    "version": "oa_pdf",
+                    "url": "https://example.org/a.pdf",
+                    "sha256": "0" * 64,
+                    "parser": "pymupdf",
+                    "parse_status": "parsed",
+                }
+            ],
+            "candidate_citations": [
+                {
+                    "citation_id": "cit-0001",
+                    "cited_paper_id": "openalex:W1",
+                    "citing_paper_id": "openalex:C1",
+                    "source": "openalex",
+                }
+            ],
+            "gaps": [
+                {
+                    "gap_id": "gap-0001",
+                    "target_id": "doc-0001|openalex:W1",
+                    "type": "semantic_unclear",
+                    "status": "exhausted",
+                    "priority": 1,
+                    "attempts": 1,
+                }
+            ],
+        }
+    )
+    assert state.pending_pairs() == []

@@ -19,6 +19,7 @@ from ..schemas import (
     Evidence,
     EvidenceGap,
     GapStatus,
+    GapType,
     Paper,
     ScholarVerification,
     WorkflowStage,
@@ -74,10 +75,19 @@ class ResearchState(BaseModel):
             if cite is not None:
                 located.add((evidence.document_id, cite.cited_paper_id))
         titles = {paper.paper_id: paper.title for paper in self.representative_papers}
+        # 已确认“无法定位”的组合不再进入待处理队列，避免模型反复重试同一文档。
+        exhausted = {
+            gap.target_id
+            for gap in self.gaps
+            if gap.status == GapStatus.EXHAUSTED
+            and gap.type in {GapType.SEMANTIC_UNCLEAR, GapType.REFERENCE_AMBIGUOUS}
+        }
         pairs: list[dict[str, Any]] = []
         for doc in self.documents:
             for cited in sorted(cited_by_doc.get(doc.paper_id, set())):
                 if (doc.document_id, cited) in located:
+                    continue
+                if f"{doc.document_id}|{cited}" in exhausted:
                     continue
                 pairs.append(
                     {

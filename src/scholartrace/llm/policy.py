@@ -120,7 +120,12 @@ class HeuristicPolicy:
         # 4b) 全文（限制总文档数，按代表作轮询分配，避免第一篇吃光预算）
         per_paper_cap = min(8, self.config.run.selection.fulltext_checks_per_paper)
         total_cap = max(12, per_paper_cap * len(papers))
-        if "find_open_version" in names and papers and len(documents) < total_cap:
+        if (
+            "find_open_version" in names
+            and papers
+            and len(documents) < total_cap
+            and not context.get("pending_pairs")
+        ):
             batch = self._pick_fulltext_batch(citations, documents, limit=3)
             if batch:
                 args = {"paper_ids": batch} if len(batch) > 1 else {"paper_id": batch[0]}
@@ -172,6 +177,7 @@ class HeuristicPolicy:
                             "标题针未命中，改用参考文献条目匹配数字引用",
                         )
             located = {item["citation_id"] for item in evidence}
+            exhausted_pairs = set(context.get("exhausted_pairs") or [])
             pairs: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
             for doc_index, doc in enumerate(documents):
                 if doc.get("parse_status") != "parsed":
@@ -182,6 +188,8 @@ class HeuristicPolicy:
                     if cite["citation_id"] in located:
                         continue
                     if (doc["document_id"], cite["cited_paper_id"]) in self._skip_pairs:
+                        continue
+                    if f"{doc['document_id']}|{cite['cited_paper_id']}" in exhausted_pairs:
                         continue
                     if per_cited.get(cite["cited_paper_id"], 0) >= cap:
                         continue
@@ -200,8 +208,25 @@ class HeuristicPolicy:
                 if not item.get("reason"):
                     return _d("classify_citation", {"evidence_id": item["evidence_id"]}, "按原文分类引用用途")
 
-        # 7) 覆盖率不足时继续获取全文，避免过早 finish
-        if len(documents) < 8 or len(evidence) < 8:
+        # 7) 覆盖率不足时继续获取全文，避免过早 finish。
+        #    至少要求 2 篇代表作有正文证据（代表作不足 2 篇时按实际篇数），
+        #    否则会出现“只分析第一篇就结束”的假覆盖。
+        cited_with_evidence = {
+            next(
+                (
+                    cite["cited_paper_id"]
+                    for cite in citations
+                    if cite["citation_id"] == item.get("citation_id")
+                ),
+                None,
+            )
+            for item in evidence
+        }
+        cited_with_evidence.discard(None)
+        need_more_papers = len(cited_with_evidence) < min(2, len(papers))
+        if (len(documents) < 8 or len(evidence) < 8 or need_more_papers) and not context.get(
+            "pending_pairs"
+        ):
             if "find_open_version" in names:
                 batch = self._pick_fulltext_batch(citations, documents, limit=3)
                 if batch:
@@ -209,7 +234,8 @@ class HeuristicPolicy:
                     return _d(
                         "find_open_version",
                         args,
-                        f"覆盖率不足（文档 {len(documents)}/8，证据 {len(evidence)}/8），继续获取全文",
+                        f"覆盖率不足（文档 {len(documents)}/8，证据 {len(evidence)}/8，"
+                        f"有证据的代表作 {len(cited_with_evidence)}/{len(papers)}），继续获取全文",
                     )
 
         # 收尾前必须把证据中出现的高影响力作者核验完，不能带着未核验身份结束

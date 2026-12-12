@@ -20,6 +20,7 @@ from ..schemas import (
     Evidence,
     EvidenceGap,
     GapStatus,
+    GapType,
     Paper,
     ScholarVerification,
     WorkflowStage,
@@ -334,6 +335,12 @@ class Controller:
             ],
             "claims": [{"claim_id": claim.claim_id, "text": claim.text} for claim in state.claims],
             "pending_pairs": pending,
+            "exhausted_pairs": [
+                gap.target_id
+                for gap in state.gaps
+                if gap.status == GapStatus.EXHAUSTED
+                and gap.type in {GapType.SEMANTIC_UNCLEAR, GapType.REFERENCE_AMBIGUOUS}
+            ],
             "last_observation": self._last_observation,
             "last_decision": self._last_decision,
             "next_step_hint": self._next_step_hint(),
@@ -353,7 +360,12 @@ class Controller:
 
     @staticmethod
     def _relevant_citations(state: ResearchState) -> list[Any]:
-        """只保留与当前工作队列/已定位证据相关的引用，避免 150 条候选淹没模型。"""
+        """按代表作均衡挑选候选引用，避免上下文被第一篇的 50 条占满。
+
+        每篇代表作最多保留 15 条；与当前文档/证据相关的引用优先，
+        其余按原顺序补齐。这样模型和策略都能看到三篇代表作的候选，
+        才能做出“换一篇代表作继续查”的决策。
+        """
 
         pending = {(pair["document_id"], pair["cited_paper_id"]) for pair in state.pending_pairs()}
         indexed_docs = {doc.document_id: doc.paper_id for doc in state.documents}
@@ -363,27 +375,26 @@ class Controller:
             cite = by_id.get(evidence.citation_id)
             if cite is not None:
                 evidence_keys.add((evidence.document_id, cite.cited_paper_id))
-        selected = []
-        for cite in state.candidate_citations:
-            key = next(
-                (
-                    (doc_id, doc_paper)
-                    for doc_id, doc_paper in indexed_docs.items()
-                    if doc_paper == cite.citing_paper_id
-                ),
+
+        def related(cite: Any) -> bool:
+            doc_id = next(
+                (item for item, paper_id in indexed_docs.items() if paper_id == cite.citing_paper_id),
                 None,
             )
-            if key is not None and (key[0], cite.cited_paper_id) in pending | evidence_keys:
-                selected.append(cite)
-        selected_ids = {id(cite) for cite in selected}
-        for cite in state.candidate_citations:
-            if len(selected) >= 40:
-                break
-            if id(cite) not in selected_ids:
-                selected.append(cite)
-                selected_ids.add(id(cite))
-        return selected[:40]
+            return doc_id is not None and (doc_id, cite.cited_paper_id) in (pending | evidence_keys)
 
+        per_paper = 15
+        buckets: dict[str, list[Any]] = {}
+        for cite in state.candidate_citations:
+            buckets.setdefault(cite.cited_paper_id, []).append(cite)
+
+        selected: list[Any] = []
+        for cited, items in buckets.items():
+            prioritized = [item for item in items if related(item)] + [
+                item for item in items if not related(item)
+            ]
+            selected.extend(prioritized[:per_paper])
+        return selected[:60]
     def _next_step_hint(self) -> str:
         """针对常见停滞给出确定性提示，避免模型重复同一次成功调用。"""
 
