@@ -34,3 +34,10 @@
 - 方法采用/扩展；
 - 负向/质疑引用；
 - TACL 2024 的引用句。
+
+
+## 待标注文件
+
+`to_label.csv` 目前有 19 条来自 `formal-15` / `formal-16` 的去重证据，
+`adoption_label` / `sentiment_label` 留空，供人工填写。填完后可以追加到
+`citation_evidence_labeled.jsonl`，再用 `scripts/evaluate_labeled.py` 评测。
