@@ -152,7 +152,7 @@ def _s2_context_evidence(ctx: ToolContext, state: Any, citing_paper_id: str) -> 
             items: list[dict[str, Any]] = []
             for item in (entry.get("contextsWithIntent") or [])[:3]:
                 text = str(item.get("context") or "").strip()
-                if len(text) < 30:
+                if len(text) < 20:
                     continue
                 ctx.evidence_seq = max(
                     ctx.evidence_seq,
@@ -805,6 +805,7 @@ class FindOpenVersionTool(_Tool):
             try:
                 path, sha256 = future.result()
             except Exception as error:  # 下载失败不致命：记录缺口，继续下一篇
+                s2_evidence.extend(_s2_context_evidence(ctx, state, paper_id))
                 add_gap(paper_id, f"全文下载失败：{error}")
                 continue
             ctx.document_seq = max(
@@ -819,6 +820,8 @@ class FindOpenVersionTool(_Tool):
             except Exception:  # 保留 Document 记录，标记解析失败
                 pages = []
                 parse_status = ParseStatus.FAILED
+            if not pages:
+                s2_evidence.extend(_s2_context_evidence(ctx, state, paper_id))
             ctx.pages[document_id] = pages
             ctx.text[document_id] = " ".join(page.text for page in pages)
             document = Document(
