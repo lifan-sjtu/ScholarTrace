@@ -178,6 +178,11 @@ set GROBID_URL=http://localhost:8070
 
 不设置时不影响主流程，只是数字引用消歧精度较低。
 
+> 如果 C 盘空间不足，可在 Docker Desktop 的 Resources → Advanced 里把
+> Disk image location 改到 D 盘；或者停止 Docker 后把
+> `%LOCALAPPDATA%\Docker\wsl\disk` 迁到 D 盘，并在原路径建目录联接。
+> 本项目已把 Docker 数据迁到 `D:\DockerData\wsl\disk`。
+
 ## 目录结构
 
 ```
