@@ -872,7 +872,13 @@ class MatchReferenceTool(_Tool):
         title, authors, year = _paper_title(paper_id, state, ctx)
         if not title:
             return ToolResult(tool=self.spec.name, ok=False, error=f"未知目标论文：{paper_id}")
-        match = _match_reference_entry(pages, title, _first_surname(authors), year)
+        target = next(
+            (item for item in state.representative_papers if item.paper_id == paper_id),
+            None,
+        )
+        match = _match_reference_entry(
+            pages, title, _first_surname(authors), year, doi=target.doi if target else None
+        )
         if match is None:
             return ToolResult(
                 tool=self.spec.name,
@@ -1571,7 +1577,11 @@ class FinishTool(_Tool):
 
 
 def _match_reference_entry(
-    pages: list[PageText], title: str, surname: str | None, year: int | None
+    pages: list[PageText],
+    title: str,
+    surname: str | None,
+    year: int | None,
+    doi: str | None = None,
 ) -> dict[str, Any] | None:
     if not pages:
         return None
@@ -1599,6 +1609,10 @@ def _match_reference_entry(
         raw = entry["raw"]
         low = raw.lower()
         score = sum(1 for token in title_tokens if token in low)
+        # DOI 是最强的消歧线索：同一作者同年多篇论文标题不同，DOI 不会混。
+        entry_dois = re.findall(r"10\.\d{4,9}/[^\s,;\]\)]+", low)
+        if doi and any(item.rstrip(".").endswith(doi.lower().rstrip(".")) for item in entry_dois):
+            score += 1000
         if surname and surname.lower() in low:
             score += 2
         if year and str(year) in raw:

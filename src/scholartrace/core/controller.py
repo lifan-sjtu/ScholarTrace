@@ -288,6 +288,24 @@ class Controller:
                     "title": paper.title,
                     "year": paper.year,
                     "citation_count": paper.citation_count,
+                    "evidence_count": sum(
+                        1
+                        for item in state.evidence
+                        if any(
+                            cite.citation_id == item.citation_id
+                            and cite.cited_paper_id == paper.paper_id
+                            for cite in state.candidate_citations
+                        )
+                    ),
+                    "document_count": sum(
+                        1
+                        for document in state.documents
+                        if any(
+                            cite.citing_paper_id == document.paper_id
+                            and cite.cited_paper_id == paper.paper_id
+                            for cite in state.candidate_citations
+                        )
+                    ),
                 }
                 for paper in state.representative_papers
             ],

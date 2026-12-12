@@ -1,0 +1,36 @@
+# 引用证据标注集
+
+`citation_evidence_labeled.jsonl` 目前包含 39 条真实证据，来自 `formal-11` 与
+`formal-12` 的人工复核（AI 辅助整理，需人工确认）。字段：
+
+- `quote`：引用句原文；
+- `section`：所在章节（可能为 null）；
+- `machine_types` / `machine_sentiment` / `machine_included`：系统原始判断；
+- `human_verdict`：人工复核结论；
+- `adoption_label`：引用论文是否真的采用/扩展/复用了代表作；
+- `sentiment_label`：positive / neutral / negative。
+
+## 标注口径
+
+1. **adoption_label=true**：引用论文自身在方法/实验中采用、扩展、复用代表作，
+   或给出明确指向代表作的正面评价。
+2. **adoption_label=false**：只是背景列举、综述介绍、baseline 列表、
+   代表作自身方法描述、比较对象。
+3. **sentiment_label**：只看引用句对代表作的评价倾向；描述性句子记 neutral。
+4. 不确定时标 `uncertain`，不要强行二分类。
+
+## 扩充到 50–100 条
+
+- 从 `outputs/runs/*/evidence.json` 随机抽取，按论文/章节分层；
+- 每条至少标注 `adoption_label` 和 `sentiment_label`；
+- 保留 `run_id` + `evidence_id`，便于回查原文；
+- 用 `scripts/evaluate_labeled.py` 计算 adoption precision/recall 与 sentiment accuracy。
+
+## 已知偏差
+
+当前 39 条主要来自 RGAT/SG-Net 的引用，TACL 2024 样本为 0；
+背景类偏多，正例很少。扩充时应优先补：
+- 明确正面评价（effective/powerful/outperform/state-of-the-art）；
+- 方法采用/扩展；
+- 负向/质疑引用；
+- TACL 2024 的引用句。

@@ -381,3 +381,45 @@ def test_find_open_version_falls_back_to_s2_contexts(tmp_path) -> None:
         assert evidence[0]["document_id"] is None
     finally:
         ctx.close()
+
+
+def test_match_reference_prefers_doi_then_title() -> None:
+    from scholartrace.research.fulltext import PageText
+    from scholartrace.tools.builtin import _match_reference_entry
+
+    pages = [
+        PageText(
+            1,
+            "Body text. " * 80
+            + "References "
+            "[1] Wang et al. Relational Graph Attention Network for Aspect-based Sentiment Analysis. "
+            "doi:10.1234/rgat. 2020. "
+            "[2] Wang et al. Another Paper on Syntax. 2020. "
+            "[3] Smith et al. Paper C. 2019. [4] Lee et al. Paper D. 2019. [5] Kim et al. Paper E. 2019.",
+        )
+    ]
+    title = "Relational Graph Attention Network for Aspect-based Sentiment Analysis"
+    match = _match_reference_entry(pages, title, "Wang", 2020, doi="10.1234/rgat")
+    assert match is not None
+    assert match["marker"] == "[1]"
+    assert match["score"] >= 1000
+
+
+def test_match_reference_uses_title_when_doi_missing() -> None:
+    from scholartrace.research.fulltext import PageText
+    from scholartrace.tools.builtin import _match_reference_entry
+
+    pages = [
+        PageText(
+            1,
+            "Body text. " * 80
+            + "References "
+            "[1] Wang et al. Relational Graph Attention Network for Aspect-based Sentiment Analysis. 2020. "
+            "[2] Wang et al. Another Paper on Syntax. 2020. "
+            "[3] Smith et al. Paper C. 2019. [4] Lee et al. Paper D. 2019. [5] Kim et al. Paper E. 2019.",
+        )
+    ]
+    title = "Relational Graph Attention Network for Aspect-based Sentiment Analysis"
+    match = _match_reference_entry(pages, title, "Wang", 2020)
+    assert match is not None
+    assert match["marker"] == "[1]"

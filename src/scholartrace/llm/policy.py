@@ -126,7 +126,7 @@ class HeuristicPolicy:
             and len(documents) < total_cap
             and not context.get("pending_pairs")
         ):
-            batch = self._pick_fulltext_batch(citations, documents, limit=3)
+            batch = self._pick_fulltext_batch(citations, documents, papers=papers, limit=3)
             if batch:
                 args = {"paper_ids": batch} if len(batch) > 1 else {"paper_id": batch[0]}
                 return _d("find_open_version", args, f"按代表作均衡获取候选引用全文（{len(batch)} 篇）")
@@ -228,7 +228,7 @@ class HeuristicPolicy:
             "pending_pairs"
         ):
             if "find_open_version" in names:
-                batch = self._pick_fulltext_batch(citations, documents, limit=3)
+                batch = self._pick_fulltext_batch(citations, documents, papers=papers, limit=3)
                 if batch:
                     args = {"paper_ids": batch} if len(batch) > 1 else {"paper_id": batch[0]}
                     return _d(
@@ -263,7 +263,12 @@ class HeuristicPolicy:
         )
 
     def _pick_fulltext_batch(
-        self, citations: list[dict[str, Any]], documents: list[dict[str, Any]], *, limit: int = 3
+        self,
+        citations: list[dict[str, Any]],
+        documents: list[dict[str, Any]],
+        *,
+        papers: list[dict[str, Any]] | None = None,
+        limit: int = 3,
     ) -> list[str]:
         """按被引代表作轮询挑选待下载的引用论文，保证每篇代表作都有机会获得全文。"""
 
@@ -283,8 +288,17 @@ class HeuristicPolicy:
         while len(batch) < limit:
             options: list[tuple[int, str, str]] = []
             per_paper_cap = min(8, self.config.run.selection.fulltext_checks_per_paper)
+            low_yield = {
+                str(item.get("paper_id"))
+                for item in (papers or [])
+                if int(item.get("document_count") or 0) >= 5
+                and int(item.get("evidence_count") or 0) == 0
+            }
             for cited, citing_ids in buckets.items():
                 if doc_counts.get(cited, 0) >= per_paper_cap:
+                    continue
+                # 连续 5 篇全文仍 0 证据：判定为低产出代表作，把预算让给其他论文。
+                if cited in low_yield:
                     continue
                 candidate = next(
                     (

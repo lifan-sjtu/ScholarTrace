@@ -259,3 +259,19 @@ def test_scholar_stage_verifies_pending_notable_authors() -> None:
     decision = policy.decide(context, actions)
     assert decision["action"] == "verify_scholar"
     assert decision["arguments"] == {"author_id": "openalex:A2"}
+
+
+def test_fulltext_batch_skips_low_yield_paper() -> None:
+    citations = [
+        {"citation_id": "cit-0001", "cited_paper_id": "openalex:W1", "citing_paper_id": "openalex:C1"},
+        {"citation_id": "cit-0002", "cited_paper_id": "openalex:W2", "citing_paper_id": "openalex:D1"},
+    ]
+    documents = [{"document_id": f"doc-{i}", "paper_id": f"openalex:C{i}"} for i in range(5)]
+    papers = [
+        {"paper_id": "openalex:W1", "document_count": 5, "evidence_count": 0},
+        {"paper_id": "openalex:W2", "document_count": 0, "evidence_count": 0},
+    ]
+    batch = HeuristicPolicy(_config())._pick_fulltext_batch(
+        citations, documents, papers=papers, limit=2
+    )
+    assert batch == ["openalex:D1"]
