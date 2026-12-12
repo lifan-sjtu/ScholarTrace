@@ -24,6 +24,7 @@ class HeuristicPolicy:
         self._skip_papers: set[str] = set()
         self._skip_citations: set[str] = set()
         self._skip_pairs: set[tuple[str, str]] = set()
+        self._reselected = False
 
     def decide(self, context: dict[str, Any], actions: list[dict[str, Any]]) -> dict[str, Any]:
         names = {item["name"] for item in actions}
@@ -65,6 +66,32 @@ class HeuristicPolicy:
                     "finish",
                     {"reason": "身份核验阶段没有可用工具，停止并保留已有证据"},
                     "工具不可用",
+                )
+
+        # 0b) 低产出代表作换选：连续 5 篇全文仍 0 证据时，追加一篇新代表作。
+        if (
+            state.get("stage") == "citation_analysis"
+            and not self._reselected
+            and "select_papers" in names
+            and authors
+        ):
+            low_yield = [
+                item
+                for item in papers
+                if int(item.get("document_count") or 0) >= 5
+                and int(item.get("evidence_count") or 0) == 0
+            ]
+            if low_yield:
+                self._reselected = True
+                return _d(
+                    "select_papers",
+                    {
+                        "author_id": authors[0]["author_id"],
+                        "exclude_paper_ids": [item["paper_id"] for item in papers],
+                        "limit": 1,
+                    },
+                    f"代表作 {low_yield[0].get('title', '')[:40]} 已获取 5 篇全文仍无正文证据，"
+                    "追加一篇新代表作，避免继续消耗预算",
                 )
 
         # 1) 作者消歧

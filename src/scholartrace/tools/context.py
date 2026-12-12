@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Config
+from ..providers.arxiv import ArxivClient
 from ..providers.openalex import OpenAlexClient, short_id
 from ..providers.semantic_scholar import SemanticScholarClient
 from ..providers.unpaywall import UnpaywallClient
@@ -34,6 +35,7 @@ class ToolContext:
         self.openalex = openalex or OpenAlexClient()
         self.semantic_scholar = semantic_scholar
         self.unpaywall = unpaywall or UnpaywallClient()
+        self.arxiv = ArxivClient()
         self.pdf_dir = pdf_dir or Path("data/pdfs")
         # 可选：接模型后 classify_citation 用 LLM 判定用途/倾向（失败回退规则）。
         self.llm = llm

@@ -82,7 +82,7 @@ function render(){
   $('#rows').innerHTML = rows.map((e,i) => {
     const tags = e.types.map(t => `<span class="tag">${TYPE_NAMES[t]||t}</span>`).join('') || '<span class="tag">未分类</span>';
     const detail = `
-      <tr class="detail"><td colspan="7">
+      <tr class="detail"><td colspan="8">
         <div class="quote">${esc(e.quote)}</div>
         <div class="meta">上下文：${esc(e.context) || '（未扩展）'}</div>
         <div class="meta">位置：第 ${e.page||'?'} 页 ${e.section?'· '+esc(e.section):''} ${e.offsets?('· 字符 '+esc(e.offsets)):''}
@@ -98,9 +98,10 @@ function render(){
       <td>第 ${e.page||'?'} 页</td>
       <td>${tags}</td>
       <td><span class="tag ${e.sentiment==='positive'?'pos':e.sentiment==='negative'?'neg':'neu'}">${SENT_NAMES[e.sentiment]||e.sentiment}</span></td>
+      <td>${e.evaluation_kind||'—'}</td>
       <td class="${e.included?'incl':''}">${e.included?'✔ 纳入':'—'}</td>
     </tr>${detail}`;
-  }).join('') || '<tr><td colspan="7" class="muted">没有符合筛选条件的证据</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="muted">没有符合筛选条件的证据</td></tr>';
   document.querySelectorAll('tr.ev').forEach(tr => tr.addEventListener('click', () => tr.classList.toggle('open')));
 }
 
@@ -200,6 +201,7 @@ def build_payload(store: RunStore) -> dict[str, Any]:
                 "context": item.context,
                 "types": [t.value for t in item.citation_types],
                 "sentiment": item.sentiment.value,
+                "evaluation_kind": item.evaluation_kind,
                 "verification_status": item.verification_status.value,
                 "included": item.included,
                 "reason": item.reason,
@@ -303,7 +305,7 @@ def render_dashboard(store: RunStore, *, generated_at: datetime | None = None) -
   <span class="chip" data-incl="1">仅看纳入结论</span>
   <span class="count" id="count"></span>
 </div>
-<table><thead><tr><th>证据</th><th>引用文献</th><th>被引代表作</th><th>位置</th><th>用途</th><th>倾向</th><th>纳入</th></tr></thead>
+<table><thead><tr><th>证据</th><th>引用文献</th><th>被引代表作</th><th>位置</th><th>用途</th><th>倾向</th><th>评价类型</th><th>纳入</th></tr></thead>
 <tbody id="rows"></tbody></table>
 <p class="muted">点击行展开：原文短引、上下文、页码、来源链接、判定理由。</p>
 </section>

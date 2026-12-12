@@ -62,6 +62,7 @@ def select_representatives(
     start_year: int | None = None,
     end_year: int | None = None,
     author_id: str | None = None,
+    exclude_paper_ids: list[str] | None = None,
 ) -> list[Paper]:
     papers: list[Paper] = []
     for work in works:
@@ -81,9 +82,12 @@ def select_representatives(
 
     papers.sort(key=lambda p: (p.citation_count or 0, p.year or 0), reverse=True)
 
+    excluded = set(exclude_paper_ids or [])
     seen: set[str] = set()
     picked: list[Paper] = []
     for paper in papers:
+        if paper.paper_id in excluded:
+            continue
         key = normalise(paper.title)
         if key in seen:
             continue

@@ -55,6 +55,29 @@ def render_report(
     )
 
 
+def stop_reason_summary(state: ResearchState, model_reason: str | None = None) -> str:
+    """用真实覆盖率生成停止理由，避免模型把“1 篇代表作”说成“调查充分”。"""
+
+    cited = {
+        cite.cited_paper_id
+        for cite in state.candidate_citations
+        if any(item.citation_id == cite.citation_id for item in state.evidence)
+    }
+    verified = sum(
+        1 for item in state.evidence if item.verification_status is VerificationStatus.VERIFIED
+    )
+    parts = [
+        f"papers_with_evidence={len(cited)}/{len(state.representative_papers)}",
+        f"evidence={len(state.evidence)}",
+        f"verified={verified}",
+        f"documents={len(state.documents)}",
+        f"verifications={len(state.verifications)}",
+    ]
+    if model_reason and model_reason != "report_generated":
+        parts.append(f"model_reason={model_reason}")
+    return "; ".join(parts)
+
+
 def build_coverage(state: ResearchState) -> CoverageSummary:
     """覆盖率指标：全部是真实计数，分母为 0 时留空。"""
 

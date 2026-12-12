@@ -94,9 +94,10 @@ def _citing_titles(store: RunStore) -> dict[str, str]:
 def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest) -> None:
     """把控制器状态完整落盘，并生成报告；供 agent 运行与 resume 共用。"""
 
-    from .reporting.report import build_coverage, render_report
+    from .reporting.report import build_coverage, render_report, stop_reason_summary
     from .research.synthesis import ensure_claims
 
+    state.stop_reason = stop_reason_summary(state, state.stop_reason)
     ensure_claims(state, _citing_titles(store))
     store.write_json("authors.json", [item.model_dump(mode="json") for item in state.authors])
     store.write_json(
@@ -794,7 +795,7 @@ def run_serve(args: argparse.Namespace) -> int:
 def run_report(args: argparse.Namespace) -> int:
     """WP6：从运行产物重建状态，生成中文 HTML 报告 + claims/coverage。"""
     from .core.state import ResearchState
-    from .reporting.report import build_coverage, render_report
+    from .reporting.report import build_coverage, render_report, stop_reason_summary
     from .research.synthesis import build_claims, claim_problems
 
     config = load_config(args.config)

@@ -275,3 +275,21 @@ def test_fulltext_batch_skips_low_yield_paper() -> None:
         citations, documents, papers=papers, limit=2
     )
     assert batch == ["openalex:D1"]
+
+
+def test_low_yield_paper_triggers_reselection() -> None:
+    policy = HeuristicPolicy(_config())
+    actions = [{"name": "select_papers"}, {"name": "find_open_version"}, {"name": "finish"}]
+    context = _context(
+        authors=[{"author_id": "openalex:A1"}],
+        papers=[
+            {"paper_id": "openalex:W1", "title": "Paper 1", "document_count": 5, "evidence_count": 0},
+            {"paper_id": "openalex:W2", "title": "Paper 2", "document_count": 1, "evidence_count": 1},
+            {"paper_id": "openalex:W3", "title": "Paper 3", "document_count": 1, "evidence_count": 0},
+        ],
+    )
+    context["state"] = {"stage": "citation_analysis", "counts": {}}
+    decision = policy.decide(context, actions)
+    assert decision["action"] == "select_papers"
+    assert decision["arguments"]["limit"] == 1
+    assert set(decision["arguments"]["exclude_paper_ids"]) == {"openalex:W1", "openalex:W2", "openalex:W3"}

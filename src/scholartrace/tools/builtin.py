@@ -550,29 +550,40 @@ class SelectPapersTool(SearchPublicationsTool):
     spec = ToolSpec(
         name="select_papers",
         description="按公开规则（被引降序、去重、排除编者按）选出代表作并记录理由。",
-        input_schema=_schema({"author_id": {"type": "string"}}, ["author_id"]),
-        stages=(WorkflowStage.REPRESENTATIVE_SELECTION,),
+        input_schema=_schema(
+            {
+                "author_id": {"type": "string"},
+                "exclude_paper_ids": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer"},
+            },
+            ["author_id"],
+        ),
+        stages=(WorkflowStage.REPRESENTATIVE_SELECTION, WorkflowStage.CITATION_ANALYSIS),
     )
 
     def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
         ctx = self.context
         author_id = str(arguments["author_id"])
         works = self._load_works(author_id, state)
+        exclude = [str(item) for item in (arguments.get("exclude_paper_ids") or []) if item]
+        limit = int(arguments.get("limit") or ctx.config.run.selection.representative_papers)
         papers = select_representatives(
             works,
-            limit=ctx.config.run.selection.representative_papers,
+            limit=limit,
             start_year=ctx.config.run.time_range.start_year,
             end_year=ctx.config.run.time_range.end_year,
             author_id=author_id,
+            exclude_paper_ids=exclude,
         )
-        return ToolResult(
-            tool=self.spec.name,
-            ok=True,
-            data={
-                "representative_papers": [paper.model_dump(mode="json") for paper in papers],
-                "next_stage": WorkflowStage.CITATION_DISCOVERY.value,
-            },
-        )
+        data: dict[str, Any] = {
+            "representative_papers": [paper.model_dump(mode="json") for paper in papers],
+        }
+        if not exclude:
+            data["next_stage"] = WorkflowStage.CITATION_DISCOVERY.value
+        else:
+            # 换选/追加代表作时停留在 citation_analysis，避免阶段倒退。
+            data["message"] = f"追加 {len(papers)} 篇代表作（排除 {len(exclude)} 篇低产出论文）"
+        return ToolResult(tool=self.spec.name, ok=True, data=data)
 
 
 class CollectCitationsTool(_Tool):
@@ -765,6 +776,11 @@ class FindOpenVersionTool(_Tool):
                 url = ctx.unpaywall.lookup_pdf(doi)
             if not url and doi:
                 url = _s2_open_pdf(ctx, doi)
+            if not url and "arxiv" in ctx.config.run.sources:
+                try:
+                    url = ctx.arxiv.search_pdf(str(work.get("title") or ""))
+                except Exception:  # noqa: BLE001 - arXiv 失败不影响主流程
+                    url = None
             if not url:
                 s2_evidence.extend(_s2_context_evidence(ctx, state, paper_id))
                 add_gap(paper_id, "未找到合法开放全文")

@@ -72,3 +72,39 @@ def test_render_report_contains_claims_and_evidence() -> None:
     assert "ScholarTrace 调研报告" in html
     assert "Following this line" in html
     assert "claim-0002" in html
+
+
+def test_stop_reason_summary_reports_real_coverage() -> None:
+    from scholartrace.core.state import ResearchState
+    from scholartrace.reporting.report import stop_reason_summary
+
+    state = ResearchState.model_validate(
+        {
+            "run_id": "t-stop",
+            "representative_papers": [
+                {"paper_id": "openalex:W1", "title": "Paper 1"},
+                {"paper_id": "openalex:W2", "title": "Paper 2"},
+            ],
+            "candidate_citations": [
+                {
+                    "citation_id": "cit-0001",
+                    "cited_paper_id": "openalex:W1",
+                    "citing_paper_id": "openalex:C1",
+                    "source": "openalex",
+                }
+            ],
+            "evidence": [
+                {
+                    "evidence_id": "ev-0001",
+                    "citation_id": "cit-0001",
+                    "quote": "We adopt RGAT.",
+                    "page": 1,
+                    "verification_status": "verified",
+                }
+            ],
+        }
+    )
+    reason = stop_reason_summary(state, "调查充分")
+    assert "papers_with_evidence=1/2" in reason
+    assert "evidence=1" in reason
+    assert "model_reason=调查充分" in reason
