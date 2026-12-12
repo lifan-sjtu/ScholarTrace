@@ -493,20 +493,31 @@ class Controller:
     def _finish_blocked(self, state: ResearchState) -> bool:
         """引用分析阶段覆盖不足时，不允许模型提前 finish。
 
-        至少要求 8 篇全文，且 2 篇代表作（不足 2 篇按实际篇数）有正文证据；
-        否则把“继续下载/定位”的提示返回给模型，而不是带着 1 篇代表作结束。
+        满足其一才可结束：
+        1. 至少 2 篇代表作（不足 2 篇按实际篇数）有正文证据；
+        2. 每篇代表作都已获取 ≥5 篇全文，且没有待处理引用组合。
+        否则把“继续下载/定位”的提示返回给模型。
         """
 
         if state.stage is not WorkflowStage.CITATION_ANALYSIS:
-            return False
-        if len(state.documents) >= 8:
             return False
         cited = {
             cite.cited_paper_id
             for cite in state.candidate_citations
             if any(item.citation_id == cite.citation_id for item in state.evidence)
         }
-        return len(cited) < min(2, len(state.representative_papers))
+        if len(cited) >= min(2, len(state.representative_papers)):
+            return False
+        citing_to_cited = {cite.citing_paper_id: cite.cited_paper_id for cite in state.candidate_citations}
+        docs_per_paper: dict[str, int] = {}
+        for document in state.documents:
+            cited_id = citing_to_cited.get(document.paper_id)
+            if cited_id:
+                docs_per_paper[cited_id] = docs_per_paper.get(cited_id, 0) + 1
+        every_paper_covered = all(
+            docs_per_paper.get(paper.paper_id, 0) >= 5 for paper in state.representative_papers
+        )
+        return not (every_paper_covered and not state.pending_pairs())
 
     def _apply(self, state: ResearchState, decision: Decision, result: ToolResult) -> bool:
         """把工具观察合并进状态；返回是否产生集合增长/阶段变化。"""
