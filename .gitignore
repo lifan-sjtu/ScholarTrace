@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 本地环境与密钥
+.env
+
+# 运行产物（每次运行必须可重建）
+outputs/runs/*
+!outputs/runs/.gitkeep
+
+# 下载与解析的论文（体积大，不入库）
+data/pdfs/*
+data/parsed/*
+data/cache/*
+!data/pdfs/.gitkeep
+!data/parsed/.gitkeep
+!data/cache/.gitkeep
+
+# 第三方仓库源码快照（仅用于研读，不入库）
+data/repos/
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
