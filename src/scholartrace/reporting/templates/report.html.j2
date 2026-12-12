@@ -103,7 +103,7 @@
     <tr>
       <td>{{ item.evidence_id }}</td>
       <td>{{ cit.cited_paper_id if cit else "—" }}</td>
-      <td>{{ cit.citing_paper_id if cit else "—" }}</td>
+      <td>{{ citing_titles.get(cit.citing_paper_id, cit.citing_paper_id) if cit else "—" }}</td>
       <td>{% if item.page %}p.{{ item.page }}{% elif item.offsets %}offset {{ item.offsets[0] }}–{{ item.offsets[1] }}{% else %}—{% endif %}</td>
       <td>{{ item.sentiment.value }}</td>
       <td>{{ item.citation_types | map(attribute="value") | join("、") or "—" }}</td>

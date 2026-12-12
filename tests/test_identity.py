@@ -45,3 +45,37 @@ def test_verify_scholar_without_title_is_insufficient() -> None:
     )
     assert record.status is VerificationStatus.INSUFFICIENT
     assert record.source_excerpt is None
+
+
+def test_verify_scholar_reads_orcid_employments() -> None:
+    payload = {
+        "affiliation-group": [
+            {
+                "summaries": [
+                    {
+                        "employment-summary": {
+                            "role-title": "Professor",
+                            "organization": {"name": "Shanghai Jiao Tong University"},
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/employments" in str(request.url)
+        return httpx.Response(200, json=payload, request=request)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    record = verify_scholar(
+        "Hai Zhao",
+        None,
+        "https://orcid.org/0000-0001-7290-0487",
+        author_id="openalex:A1",
+        client=client,
+    )
+    assert record.status is VerificationStatus.VERIFIED
+    assert record.title_or_award == "Professor"
+    assert record.organization == "Shanghai Jiao Tong University"
+    assert "Professor" in (record.source_excerpt or "")

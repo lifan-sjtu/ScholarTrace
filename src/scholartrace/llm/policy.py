@@ -43,6 +43,30 @@ class HeuristicPolicy:
 
         self._update_skip(last_action, last_args, data)
 
+        # 0) 身份核验阶段：证据里出现的高影响力作者逐个核验
+        if state.get("stage") == "scholar_verification":
+            verified = {item.get("author_id") for item in (context.get("verifications") or [])}
+            pending = sorted(
+                {
+                    author_id
+                    for item in evidence
+                    for author_id in (item.get("notable_author_ids") or [])
+                    if author_id not in verified
+                }
+            )
+            if pending and "verify_scholar" in names:
+                return _d(
+                    "verify_scholar",
+                    {"author_id": pending[0]},
+                    "引用证据中出现高影响力作者候选，先核验其官方身份/头衔",
+                )
+            if "verify_scholar" not in names:
+                return _d(
+                    "finish",
+                    {"reason": "身份核验阶段没有可用工具，停止并保留已有证据"},
+                    "工具不可用",
+                )
+
         # 1) 作者消歧
         if counts.get("authors", 0) == 0:
             if "verify_author" in names and data.get("candidates"):
@@ -93,21 +117,14 @@ class HeuristicPolicy:
                         {"evidence_id": item["evidence_id"]},
                         "先分类已有证据，再继续下载/定位",
                     )
-        # 4b) 全文（限制总文档数，避免无限下载）
-        if "find_open_version" in names and papers and len(documents) < max(12, 6 * len(papers)):
-            downloaded = {doc["paper_id"] for doc in documents}
-            seen: set[str] = set()
-            pending: list[str] = []
-            for cite in citations:
-                pid = cite["citing_paper_id"]
-                if pid in downloaded or pid in seen or pid in self._skip_papers:
-                    continue
-                seen.add(pid)
-                pending.append(pid)
-            if pending:
-                batch = pending[:3]
+        # 4b) 全文（限制总文档数，按代表作轮询分配，避免第一篇吃光预算）
+        per_paper_cap = min(8, self.config.run.selection.fulltext_checks_per_paper)
+        total_cap = max(12, per_paper_cap * len(papers))
+        if "find_open_version" in names and papers and len(documents) < total_cap:
+            batch = self._pick_fulltext_batch(citations, documents, limit=3)
+            if batch:
                 args = {"paper_ids": batch} if len(batch) > 1 else {"paper_id": batch[0]}
-                return _d("find_open_version", args, f"批量获取候选引用全文（{len(batch)} 篇）")
+                return _d("find_open_version", args, f"按代表作均衡获取候选引用全文（{len(batch)} 篇）")
 
         # 5) 定位引用（每篇代表作最多核查 fulltext_checks_per_paper 条引用）
         per_cited: dict[str, int] = {}
@@ -155,10 +172,11 @@ class HeuristicPolicy:
                             "标题针未命中，改用参考文献条目匹配数字引用",
                         )
             located = {item["citation_id"] for item in evidence}
-            for doc in documents:
+            pairs: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
+            for doc_index, doc in enumerate(documents):
                 if doc.get("parse_status") != "parsed":
                     continue
-                for cite in citations:
+                for cite_index, cite in enumerate(citations):
                     if cite["citing_paper_id"] != doc["paper_id"]:
                         continue
                     if cite["citation_id"] in located:
@@ -167,10 +185,14 @@ class HeuristicPolicy:
                         continue
                     if per_cited.get(cite["cited_paper_id"], 0) >= cap:
                         continue
-                    arguments = {"document_id": doc["document_id"], "paper_id": cite["cited_paper_id"]}
-                    if cite.get("reference_marker"):
-                        arguments["reference_marker"] = cite["reference_marker"]
-                    return _d("locate_citation", arguments, "在正文中定位对代表作的引用句")
+                    pairs.append((per_cited.get(cite["cited_paper_id"], 0), doc_index * 1000 + cite_index, doc, cite))
+            if pairs:
+                # 优先处理“已有证据最少”的代表作，保证三篇都被分析到
+                _, _, doc, cite = min(pairs, key=lambda item: (item[0], item[1]))
+                arguments = {"document_id": doc["document_id"], "paper_id": cite["cited_paper_id"]}
+                if cite.get("reference_marker"):
+                    arguments["reference_marker"] = cite["reference_marker"]
+                return _d("locate_citation", arguments, "在正文中定位对代表作的引用句")
 
         # 6) 引用分类
         if "classify_citation" in names:
@@ -181,14 +203,7 @@ class HeuristicPolicy:
         # 7) 覆盖率不足时继续获取全文，避免过早 finish
         if len(documents) < 8 or len(evidence) < 8:
             if "find_open_version" in names:
-                downloaded = {doc.get("paper_id") for doc in documents}
-                batch: list[str] = []
-                for cite in citations:
-                    pid = cite.get("citing_paper_id")
-                    if pid and pid not in downloaded and pid not in self._skip_papers:
-                        batch.append(pid)
-                    if len(batch) >= 3:
-                        break
+                batch = self._pick_fulltext_batch(citations, documents, limit=3)
                 if batch:
                     args = {"paper_ids": batch} if len(batch) > 1 else {"paper_id": batch[0]}
                     return _d(
@@ -197,11 +212,72 @@ class HeuristicPolicy:
                         f"覆盖率不足（文档 {len(documents)}/8，证据 {len(evidence)}/8），继续获取全文",
                     )
 
+        # 收尾前必须把证据中出现的高影响力作者核验完，不能带着未核验身份结束
+        if "verify_scholar" in names:
+            verified = {item.get("author_id") for item in (context.get("verifications") or [])}
+            pending = sorted(
+                {
+                    author_id
+                    for item in evidence
+                    for author_id in (item.get("notable_author_ids") or [])
+                    if author_id not in verified
+                }
+            )
+            if pending:
+                return _d(
+                    "verify_scholar",
+                    {"author_id": pending[0]},
+                    "结束前核验引用证据中出现的高影响力作者身份",
+                )
+
         return _d(
             "finish",
             {"reason": "证据链已建立：文档与证据数达到最低覆盖要求，进入结论文档阶段"},
             "固定流程阶段完成",
         )
+
+    def _pick_fulltext_batch(
+        self, citations: list[dict[str, Any]], documents: list[dict[str, Any]], *, limit: int = 3
+    ) -> list[str]:
+        """按被引代表作轮询挑选待下载的引用论文，保证每篇代表作都有机会获得全文。"""
+
+        downloaded = {doc.get("paper_id") for doc in documents}
+        citing_to_cited = {cite["citing_paper_id"]: cite["cited_paper_id"] for cite in citations}
+        doc_counts: dict[str, int] = {}
+        for doc in documents:
+            cited = citing_to_cited.get(doc.get("paper_id"))
+            if cited:
+                doc_counts[cited] = doc_counts.get(cited, 0) + 1
+
+        buckets: dict[str, list[str]] = {}
+        for cite in citations:
+            buckets.setdefault(cite["cited_paper_id"], []).append(cite["citing_paper_id"])
+
+        batch: list[str] = []
+        while len(batch) < limit:
+            options: list[tuple[int, str, str]] = []
+            per_paper_cap = min(8, self.config.run.selection.fulltext_checks_per_paper)
+            for cited, citing_ids in buckets.items():
+                if doc_counts.get(cited, 0) >= per_paper_cap:
+                    continue
+                candidate = next(
+                    (
+                        pid
+                        for pid in citing_ids
+                        if pid not in downloaded
+                        and pid not in batch
+                        and pid not in self._skip_papers
+                    ),
+                    None,
+                )
+                if candidate:
+                    options.append((doc_counts.get(cited, 0), cited, candidate))
+            if not options:
+                break
+            _, cited, candidate = min(options)
+            batch.append(candidate)
+            doc_counts[cited] = doc_counts.get(cited, 0) + 1
+        return batch
 
     def _update_skip(self, action: str | None, args: dict[str, Any], data: dict[str, Any]) -> None:
         if action == "collect_citations" and not data.get("candidate_citations"):

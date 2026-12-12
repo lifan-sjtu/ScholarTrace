@@ -177,3 +177,73 @@ def test_find_open_version_accepts_batch_and_skips_downloaded(tmp_path) -> None:
         assert "paper_id" in missing.error
     finally:
         ctx.close()
+
+
+def test_classify_citation_includes_adopted_neutral() -> None:
+    """课程把“直接采用/扩展/复用”本身列为高价值证据，不要求同时出现评价词。"""
+
+    registry = default_registry(SimpleNamespace())
+    evidence = _evidence(
+        quote="We use the relational graph attention network (Wang et al., 2020) as the graph encoder."
+    )
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[evidence]))
+    patch = result.data["updates"][0]["patch"]
+    assert patch["included"] is True
+    assert "method_adoption" in patch["citation_types"]
+    assert patch["sentiment"] == "neutral"
+
+
+def test_verify_scholar_tool_falls_back_to_orcid(monkeypatch) -> None:
+    import scholartrace.tools.builtin as builtin
+    from scholartrace.schemas import ScholarVerification, VerificationStatus
+
+    captured: dict[str, object] = {}
+
+    def fake_verify(name, organization, url, *, author_id):
+        captured.update(name=name, organization=organization, url=url, author_id=author_id)
+        return ScholarVerification(
+            author_id=author_id,
+            organization=organization,
+            official_url=url,
+            status=VerificationStatus.INSUFFICIENT,
+        )
+
+    monkeypatch.setattr(builtin, "verify_scholar", fake_verify)
+    ctx = SimpleNamespace(
+        openalex=SimpleNamespace(
+            get_author=lambda author_id: {
+                "id": "https://openalex.org/A1",
+                "display_name": "Hai Zhao",
+                "orcid": "https://orcid.org/0000-0001-7290-0487",
+                "last_known_institutions": [{"display_name": "Shanghai Jiao Tong University"}],
+            }
+        )
+    )
+    result = default_registry(ctx).execute("verify_scholar", {"author_id": "openalex:A1"}, _state())
+    assert result.ok is True
+    assert captured["url"] == "https://orcid.org/0000-0001-7290-0487"
+    assert captured["name"] == "Hai Zhao"
+
+
+def test_classify_citation_does_not_count_method_description_as_adoption() -> None:
+    """“R-GAT proposes ...”只是方法描述，不是后续研究采用了它。"""
+
+    registry = default_registry(SimpleNamespace())
+    evidence = _evidence(
+        quote="R-GAT (Wang et al., 2020) proposes a dependency tree structure and encodes it."
+    )
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[evidence]))
+    patch = result.data["updates"][0]["patch"]
+    assert patch["included"] is False
+
+
+def test_classify_citation_rejects_generic_aspect_sentiment_list() -> None:
+    """“aspect/sentiment”泛词不能把背景列举误判成方法采用。"""
+
+    registry = default_registry(SimpleNamespace())
+    evidence = _evidence(
+        quote="A couple of approaches for aspect based sentiment classification (Wang et al., 2020c) incorporate knowledge."
+    )
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[evidence]))
+    patch = result.data["updates"][0]["patch"]
+    assert patch["included"] is False

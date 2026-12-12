@@ -42,6 +42,9 @@ class SelectionRules(_Model):
     representative_papers: int = Field(default=3, ge=1, le=20)
     candidates_per_paper: int = Field(default=50, ge=1, le=500)
     fulltext_checks_per_paper: int = Field(default=15, ge=1, le=200)
+    # 引用论文作者 h-index 达到该值即视为“知名学者候选”，随后必须用
+    # 官方页面/ORCID 雇佣记录核验头衔；阈值公开可调，不作为结论依据。
+    notable_h_index: int = Field(default=40, ge=1, le=500)
 
 
 class BudgetConfig(_Model):

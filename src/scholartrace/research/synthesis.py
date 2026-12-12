@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections import Counter
 
 from ..core.state import ResearchState
-from ..schemas import Claim, Evidence, VerificationStatus
+from ..schemas import Claim, Evidence, Sentiment, VerificationStatus
 
 # 被视为“采用/复用/扩展”的引用用途（用于区分“背景提及”）
 ADOPTIVE_TYPES = {
@@ -98,13 +98,18 @@ def build_claims(
         adoptive = sum(
             1 for item in paper_evidence if any(ctype.value in ADOPTIVE_TYPES for ctype in item.citation_types)
         )
-        positive = sum(1 for item in paper_evidence if item.included)
+        included = [item for item in paper_evidence if item.included]
+        included_adoptive = sum(
+            1 for item in included if any(ctype.value in ADOPTIVE_TYPES for ctype in item.citation_types)
+        )
+        positive = sum(1 for item in included if item.sentiment is Sentiment.POSITIVE)
         distribution = "、".join(f"{name}×{count}" for name, count in type_counts.most_common())
         add(
             (
                 f"代表作《{paper.title}》（{paper.year or '年份未知'}）在已核验全文中共有 "
-                f"{len(paper_evidence)} 条引用证据，其中方法采用/扩展/复用 {adoptive} 条、"
-                f"正面评价 {positive} 条；引用用途分布：{distribution}。"
+                f"{len(paper_evidence)} 条引用证据：分类为方法采用/扩展/复用 {adoptive} 条"
+                f"（其中确认指向本代表作并纳入 {included_adoptive} 条）、明确正面评价 {positive} 条，"
+                f"共 {len(included)} 条纳入实质性正向影响；引用用途分布：{distribution}。"
             ),
             [item.evidence_id for item in paper_evidence],
             VerificationStatus.VERIFIED,
@@ -128,30 +133,47 @@ def build_claims(
             VerificationStatus.VERIFIED,
         )
 
-    # 4) 身份核验结论：证据能对上就挂证据，对不上就注明待人工确认
+    # 4) 身份核验结论：只有“身份已核验 + 引用证据达到实质性正向标准”
+    #    才写成“知名学者参与的实质性引用”；否则只陈述核验结果，不拔高。
     for record in state.verifications:
-        related = [item.evidence_id for item in verified if record.author_id in item.notable_author_ids]
+        related = [item for item in verified if record.author_id in item.notable_author_ids]
+        supporting = [item for item in related if item.included]
+        related_ids = [item.evidence_id for item in related]
+        supporting_ids = [item.evidence_id for item in supporting]
         tail = (
-            f"；与其引用证据的对应关系：{'、'.join(related)}。"
-            if related
-            else "；其引用证据与身份的对应关系待人工确认。"
+            f"；对应证据：{'、'.join(supporting_ids)}。"
+            if supporting_ids
+            else "；其引用证据未达到实质性正向标准，不作为“知名学者正向引用”依据。"
         )
         if record.status is VerificationStatus.VERIFIED:
-            add(
-                (
-                    f"引用者 {record.author_id} 的身份已核验：{record.title_or_award or '（未提取到头衔）'}"
-                    f"（{record.organization or '机构未知'}），来源：{record.official_url}{tail}"
-                ),
-                related,
-                VerificationStatus.VERIFIED,
-            )
+            if supporting:
+                add(
+                    (
+                        f"引用者 {record.author_id} 的身份已核验：{record.title_or_award or '（未提取到头衔）'}"
+                        f"（{record.organization or '机构未知'}），来源：{record.official_url}；"
+                        "其参与的后续论文以方法采用/扩展/复用或明确正面评价方式引用代表作"
+                        f"{tail}"
+                    ),
+                    supporting_ids,
+                    VerificationStatus.VERIFIED,
+                )
+            else:
+                add(
+                    (
+                        f"引用者 {record.author_id} 的身份已核验：{record.title_or_award or '（未提取到头衔）'}"
+                        f"（{record.organization or '机构未知'}），来源：{record.official_url}；"
+                        "但本次未找到其参与的、达到实质性正向标准的引用证据，故不计为知名学者正向引用。"
+                    ),
+                    related_ids,
+                    VerificationStatus.INSUFFICIENT,
+                )
         else:
             add(
                 (
                     f"引用者 {record.author_id} 的身份未能核验（{record.organization or '机构未知'}），"
                     f"本次不作为“知名学者”依据{tail}"
                 ),
-                related,
+                related_ids,
                 VerificationStatus.INSUFFICIENT,
             )
 

@@ -53,6 +53,7 @@ DEFAULT_STAGE_LIMITS: dict[str, int] = {
     "citation_discovery": 45,
     "fulltext_acquisition": 50,
     "citation_analysis": 75,
+    "scholar_verification": 10,
     "synthesis": 15,
     "reporting": 10,
 }
@@ -64,6 +65,7 @@ _STAGE_ORDER: tuple[WorkflowStage, ...] = (
     WorkflowStage.CITATION_DISCOVERY,
     WorkflowStage.FULLTEXT_ACQUISITION,
     WorkflowStage.CITATION_ANALYSIS,
+    WorkflowStage.SCHOLAR_VERIFICATION,
     WorkflowStage.SYNTHESIS,
     WorkflowStage.REPORTING,
 )
@@ -92,18 +94,13 @@ class Controller:
 
         self._policy = HeuristicPolicy(config)
 
-    def _enforce_stage_budget(self, state: ResearchState, step: int) -> bool:
-        """当前阶段步数超限时，记录一条决策并强制进入下一阶段。"""
+    def _advance_stage(self, state: ResearchState, step: int, reason: str) -> bool:
+        """记录一条 advance_stage 决策并进入下一阶段；无下一阶段时返回 False。"""
 
-        limits = {**DEFAULT_STAGE_LIMITS, **{str(k): int(v) for k, v in self.config.run.stage_limits.items()}}
-        current = state.stage.value
-        limit = limits.get(current)
-        used = self._stage_used.get(current, 0)
-        if not limit or used < limit:
-            return False
         index = _STAGE_ORDER.index(state.stage) if state.stage in _STAGE_ORDER else -1
         if index < 0 or index + 1 >= len(_STAGE_ORDER):
             return False
+        current = state.stage.value
         following = _STAGE_ORDER[index + 1]
         decision = Decision(
             decision_id=f"d{step:04d}",
@@ -111,10 +108,7 @@ class Controller:
             stage=state.stage,
             action="advance_stage",
             arguments={"from": current, "to": following.value},
-            reason=(
-                f"阶段 {current} 已用 {used} 步（上限 {limit}），强制推进到 {following.value}，"
-                "避免单阶段耗尽全局预算"
-            ),
+            reason=reason,
             budget_before=self.budget.snapshot(),
             budget_after=self.budget.snapshot(),
         )
@@ -130,6 +124,39 @@ class Controller:
         self._last_decision = {"action": "advance_stage", "arguments": decision.arguments}
         return True
 
+    def _enforce_stage_budget(self, state: ResearchState, step: int) -> bool:
+        """当前阶段步数超限时，记录一条决策并强制进入下一阶段。"""
+
+        limits = {**DEFAULT_STAGE_LIMITS, **{str(k): int(v) for k, v in self.config.run.stage_limits.items()}}
+        current = state.stage.value
+        limit = limits.get(current)
+        used = self._stage_used.get(current, 0)
+        if not limit or used < limit:
+            return False
+        if state.stage not in _STAGE_ORDER:
+            return False
+        following = _STAGE_ORDER[_STAGE_ORDER.index(state.stage) + 1].value
+        return self._advance_stage(
+            state,
+            step,
+            (
+                f"阶段 {current} 已用 {used} 步（上限 {limit}），强制推进到 {following}，"
+                "避免单阶段耗尽全局预算"
+            ),
+        )
+
+    def _pending_verifications(self, state: ResearchState) -> list[str]:
+        """证据中出现、但尚未核验过身份的知名学者候选。"""
+
+        verified = {record.author_id for record in state.verifications}
+        pending = {
+            author_id
+            for item in state.evidence
+            for author_id in item.notable_author_ids
+            if author_id not in verified
+        }
+        return sorted(pending)
+
     # ---- 主循环 ---------------------------------------------------------
 
     def run(self, state: ResearchState) -> ResearchState:
@@ -142,6 +169,12 @@ class Controller:
 
             if self._enforce_stage_budget(state, step):
                 continue
+            if (
+                state.stage is WorkflowStage.SCHOLAR_VERIFICATION
+                and not self._pending_verifications(state)
+            ):
+                if self._advance_stage(state, step, "没有待核验的知名引用者，进入结论合成阶段"):
+                    continue
             actions = self.registry.schemas(state.stage)
             context = self._context(state, actions)
             self.budget.consume_llm()
@@ -285,9 +318,19 @@ class Controller:
                     "citation_types": [value.value for value in item.citation_types],
                     "sentiment": item.sentiment.value,
                     "included": item.included,
+                    "notable_author_ids": item.notable_author_ids,
                     "reason": item.reason,
                 }
                 for item in state.evidence[-12:]
+            ],
+            "verifications": [
+                {
+                    "author_id": record.author_id,
+                    "status": record.status.value,
+                    "title_or_award": record.title_or_award,
+                    "organization": record.organization,
+                }
+                for record in state.verifications
             ],
             "claims": [{"claim_id": claim.claim_id, "text": claim.text} for claim in state.claims],
             "pending_pairs": pending,

@@ -25,7 +25,9 @@ DECISION_SYSTEM_PROMPT = """你是 ScholarTrace 的主控决策器，负责学�
    - fulltext_acquisition / citation_analysis：对 candidate_citations 的 citing_paper_id 调
      find_open_version（禁止传代表作本身）→ locate_citation（数字引用先 match_reference 取 marker）
      → classify_citation。
-   - scholar_verification：对识别出的知名学者调用 verify_scholar。
+   - scholar_verification / citation_analysis：证据中出现高影响力作者（notable_author_ids）
+     时，必须先调用 verify_scholar 核验其官方身份/头衔，再进入结论阶段；没有待核验作者时
+     才能继续。不得把“h-index 高”直接写成“知名学者”，头衔必须来自官方页面或 ORCID。
    - synthesis / reporting：用 add_claim 登记有证据支持的结论，完成后 finish。
 8. 上下文中的 recommended_action 是控制器给出的确定性策略建议；默认执行它；若有更合适的动作可以偏离，但必须在 reason 中说明偏离理由。
 """

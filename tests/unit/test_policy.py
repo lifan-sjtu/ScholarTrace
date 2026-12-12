@@ -25,7 +25,7 @@ def _config(**target: object) -> Config:
     payload: dict[str, object] = {
         "run": {
             "mode": "baseline",
-            "selection": {"representative_papers": 1, "candidates_per_paper": 2, "fulltext_checks_per_paper": 1},
+            "selection": {"representative_papers": 1, "candidates_per_paper": 2, "fulltext_checks_per_paper": 5},
         },
         "target": target or {"name": "王瑞", "english_name": "Rui Wang", "affiliations": ["上海交通大学"]},
     }
@@ -224,3 +224,38 @@ def test_collect_fills_every_paper_not_just_the_first() -> None:
     decision = policy.decide(context, ACTIONS)
     assert decision["action"] == "collect_citations"
     assert decision["arguments"]["paper_id"] == "openalex:W2"
+
+
+def test_fulltext_batch_balances_representative_papers() -> None:
+    citations = [
+        {"citation_id": f"cit-{i:04d}", "cited_paper_id": "openalex:W1", "citing_paper_id": f"openalex:C{i}"}
+        for i in range(6)
+    ] + [
+        {"citation_id": f"cit-{i + 6:04d}", "cited_paper_id": "openalex:W2", "citing_paper_id": f"openalex:D{i}"}
+        for i in range(6)
+    ]
+    documents = [{"document_id": "doc-0001", "paper_id": "openalex:C0"}]
+    policy = HeuristicPolicy(_config())
+    batch = policy._pick_fulltext_batch(citations, documents, limit=3)
+    cited = {next(c["cited_paper_id"] for c in citations if c["citing_paper_id"] == pid) for pid in batch}
+    assert cited == {"openalex:W1", "openalex:W2"}
+
+
+def test_scholar_stage_verifies_pending_notable_authors() -> None:
+    policy = HeuristicPolicy(_config())
+    actions = [{"name": "verify_scholar"}, {"name": "finish"}]
+    context = _context(
+        stage="scholar_verification",
+        evidence=[
+            {
+                "evidence_id": "ev-0001",
+                "citation_id": "cit-0001",
+                "notable_author_ids": ["openalex:A1", "openalex:A2"],
+            }
+        ],
+        verifications=[{"author_id": "openalex:A1", "status": "verified"}],
+    )
+    context["state"] = {"stage": "scholar_verification", "counts": {}}
+    decision = policy.decide(context, actions)
+    assert decision["action"] == "verify_scholar"
+    assert decision["arguments"] == {"author_id": "openalex:A2"}

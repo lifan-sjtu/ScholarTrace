@@ -24,7 +24,14 @@ import re
 
 from ..schemas import CitationType, Sentiment
 
-__all__ = ["ambiguous_attribution", "citation_reference_count", "classify_quote", "positive_supported"]
+__all__ = [
+    "adoption_supported",
+    "adoption_verb_present",
+    "ambiguous_attribution",
+    "citation_reference_count",
+    "classify_quote",
+    "positive_supported",
+]
 
 # 词表按“具体 → 宽泛”排序；同一句命中多类时全部保留（用途可以叠加）。
 _CUES: list[tuple[CitationType, tuple[str, ...]]] = [
@@ -266,7 +273,64 @@ def ambiguous_attribution(quote: str, threshold: int = 4) -> bool:
 def positive_supported(quote: str, window: int = 120) -> bool:
     """正向评价词是否出现在本代表作线索附近（同句、window 字符内）。"""
 
+    if re.search(r"\bratsql\b|rat-\s*sql", quote, re.I) and not re.search(
+        r"\brgats?\b|r-gat", quote, re.I
+    ):
+        return False
     cue = _TARGET_CUE.search(quote)
     if cue is None:
         return False
     return any(abs(match.start() - cue.start()) <= window for match in _EVALUATIVE.finditer(quote))
+
+
+_METHOD_CUE = re.compile(
+    r"\brgats?\b|r-gat|\bsg-net\b|relational graph attention|syntax-guided",
+    re.IGNORECASE,
+)
+_TITLE_STOP = {
+    "a", "an", "the", "for", "of", "with", "and", "or", "to", "in", "on",
+    "based", "using", "via", "from", "by", "is", "are", "as", "at", "into",
+}
+
+
+def adoption_supported(quote: str, target_title: str = "") -> bool:
+    """句中是否出现足以确认“采用对象就是本代表作”的专有线索。
+
+    仅出现 “Wang et al., 2020” 不足以确认：同一作者同年可能有多篇论文，
+    引用编号也可能指向别的工作。要求出现方法名/模型名，或标题中至少两个
+    实词；否则不把该句计入“方法采用/扩展”。
+    """
+
+    text = quote.lower()
+    has_rgat = bool(re.search(r"\brgats?\b|r-gat", text))
+    # RATSQL 等工作也会使用 relational graph attention，句中出现其他模型名
+    # 且没有 RGAT 专有名时，不能算作对本代表作的采用。
+    if re.search(r"\bratsql\b|rat-\s*sql", text) and not has_rgat:
+        return False
+    if _METHOD_CUE.search(text):
+        return True
+    if not target_title:
+        return False
+    words = [
+        item
+        for item in re.findall(r"[a-z][a-z-]{2,}", target_title.lower())
+        if item not in _TITLE_STOP
+    ]
+    hits = sum(1 for item in dict.fromkeys(words) if item in text)
+    # 仅靠标题词回退时要求更多实词，避免“aspect/sentiment”这类泛词
+    # 把一句背景列举误判成方法采用。
+    return hits >= 4
+
+
+_ADOPTION_VERB = re.compile(
+    r"\b(use[ds]?|adopt|appl(y|ied)|employ|follow|based on|build on|built on|"
+    r"leverage|incorporat\w*|utiliz\w*|extend\w*|improv\w*|augment\w*|"
+    r"enhanc\w*|modif\w*|combin\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def adoption_verb_present(quote: str) -> bool:
+    """句中是否有“采用/应用/扩展”类动词；仅描述方法（proposes）不算采用。"""
+
+    return bool(_ADOPTION_VERB.search(quote))

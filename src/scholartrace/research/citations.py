@@ -31,10 +31,20 @@ def slim_citing_work(work: dict[str, Any]) -> dict[str, Any]:
         if not name:
             continue
         person_id = person.get("id")
+        orcid = person.get("orcid")
+        if orcid:
+            orcid = str(orcid).replace("https://orcid.org/", "").replace("http://orcid.org/", "").strip() or None
+        institutions = [
+            str(item.get("display_name") or "").strip()
+            for item in (authorship.get("institutions") or [])
+            if item.get("display_name")
+        ]
         authors.append(
             {
                 "name": name,
                 "author_id": f"openalex:{short_id(str(person_id))}" if person_id else None,
+                "orcid": orcid,
+                "institutions": list(dict.fromkeys(institutions)),
             }
         )
     venue = ((work.get("primary_location") or {}).get("source") or {}).get("display_name")

@@ -12,15 +12,17 @@ run:
     representative_papers: 3
     candidates_per_paper: 50
     fulltext_checks_per_paper: 15
+    notable_h_index: 40
   budget:
-    max_steps: 150
-    max_llm_calls: 300
-    max_search_calls: 400
+    max_steps: 220
+    max_llm_calls: 400
+    max_search_calls: 500
     max_retries: 3
   # 分阶段步数上限：超限后自动推进到下一阶段，避免单一阶段吃光预算
   stage_limits:
-    fulltext_acquisition: 40
-    citation_analysis: 70
+    fulltext_acquisition: 45
+    citation_analysis: 110
+    scholar_verification: 15
 
 target:
   name: 王瑞

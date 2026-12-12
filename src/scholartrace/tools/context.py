@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Config
-from ..providers.openalex import OpenAlexClient
+from ..providers.openalex import OpenAlexClient, short_id
 from ..providers.semantic_scholar import SemanticScholarClient
 from ..providers.unpaywall import UnpaywallClient
 from ..storage.artifacts import RunStore
@@ -44,9 +44,52 @@ class ToolContext:
         self.pages: dict[str, list[Any]] = {}
         self.text: dict[str, str] = {}
         self.markers: dict[tuple[str, str], str] = {}
+        self.authors: dict[str, dict[str, Any]] = {}
         self.evidence_seq = 0
+        # 恢复运行/分段执行时，把已落盘的引用论文元数据重新装回内存，
+        # 否则新定位的证据拿不到作者信息，无法触发身份核验。
+        if store is not None and store.exists("citing_works.json"):
+            try:
+                for work in store.read_json("citing_works.json") or []:
+                    if isinstance(work, dict) and work.get("paper_id"):
+                        self.works[str(work["paper_id"])] = work
+            except Exception:  # noqa: BLE001 - 元数据损坏不应阻断主流程
+                pass
         self.document_seq = 0
         self.requests = 0
+
+    def author_summary(self, author_id: str) -> dict[str, Any]:
+        """作者影响力摘要（h-index、ORCID、机构），按作者 ID 缓存。
+
+        仅用于筛选“知名学者候选”；是否算知名学者必须再由 verify_scholar
+        从官方页面/ORCID 雇佣记录核验头衔，不能只凭 h-index 下结论。
+        """
+
+        key = short_id(str(author_id))
+        if key in self.authors:
+            return self.authors[key]
+        try:
+            record = self.openalex.get_author(key)
+        except Exception:  # noqa: BLE001 - 候选筛选失败不应中断定位流程
+            record = {}
+        stats = record.get("summary_stats") or {}
+        orcid = record.get("orcid")
+        if orcid:
+            orcid = str(orcid).replace("https://orcid.org/", "").replace("http://orcid.org/", "").strip() or None
+        summary = {
+            "author_id": f"openalex:{key}",
+            "name": str(record.get("display_name") or "").strip(),
+            "h_index": int(stats.get("h_index") or 0),
+            "works_count": int(record.get("works_count") or 0),
+            "orcid": orcid,
+            "institutions": [
+                str(item.get("display_name") or "").strip()
+                for item in (record.get("last_known_institutions") or [])
+                if item.get("display_name")
+            ],
+        }
+        self.authors[key] = summary
+        return summary
 
     def close(self) -> None:
         for client in (self.openalex, self.semantic_scholar, self.unpaywall):

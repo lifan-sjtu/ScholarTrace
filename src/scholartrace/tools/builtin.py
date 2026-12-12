@@ -18,7 +18,14 @@ from ..research.author_resolution import build_author, matches_institution, name
 from ..research.citations import collect_candidate_citations
 from ..llm.base import LLMError
 from ..llm.client import RuleBasedLLM
-from ..research.classify import ambiguous_attribution, classify_quote, positive_supported
+from ..research.classify import (
+    adoption_supported,
+    adoption_verb_present,
+    ambiguous_attribution,
+    citation_reference_count,
+    classify_quote,
+    positive_supported,
+)
 from ..research.fulltext import (
     PageText,
     citation_needles,
@@ -153,12 +160,56 @@ _EVAL_CUES = re.compile(
 )
 
 
+def _quote_targets_paper(
+    quote: str, title: str, surname: str, year: int | None, marker: str = ""
+) -> bool:
+    """短引本身必须带有“指向本代表作”的线索，避免把别处的句子当成证据。
+
+    可接受：参考文献标记、方法名/模型名、作者-年份、或标题中至少两个实词。
+    仅凭“translation”这类泛词命中不算。
+    """
+
+    text = quote.lower()
+    if marker and marker.lower() in text:
+        return True
+    marker_digits = re.findall(r"\d+", marker or "")
+    if marker_digits and all(digits in quote for digits in marker_digits):
+        return True
+    if re.search(r"\brgats?\b|r-gat|\bsg-net\b|relational graph attention|syntax-guided", text):
+        return True
+    if surname and year and re.search(rf"\b{re.escape(surname.lower())}\b[^.]{{0,40}}{year}", text):
+        return True
+    words = [
+        item
+        for item in re.findall(r"[a-z][a-z-]{2,}", title.lower())
+        if item
+        not in {
+            "a", "an", "the", "for", "of", "with", "and", "or", "to", "in", "on",
+            "based", "using", "via", "from", "by", "is", "are", "as", "at", "into",
+        }
+    ]
+    return sum(1 for item in dict.fromkeys(words) if item in text) >= 2
+
+
 def _mention_rank(mention: Any, tokens: list[str]) -> tuple[int, int]:
     """给候选引用句打分：评价/采用线索优先，章节编号与过短句子降权。"""
     quote = mention.quote or ""
     score = 0
     if _EVAL_CUES.search(quote):
         score += 3
+    # 出现代表作专有方法名/模型名，比泛泛的“employ/use”列表更可信。
+    # “relational graph attention”是方法族名称，RATSQL 等工作也会用，权重较低；
+    # 句中同时出现其他模型名（如 RATSQL）时降权，避免把别的模型当成 RGAT。
+    if re.search(r"\brgats?\b|r-gat", quote, re.I):
+        score += 10
+    elif re.search(r"relational graph attention", quote, re.I):
+        score += 2
+    if re.search(r"\bsg-net\b|syntax-guided", quote, re.I):
+        score += 8
+    if re.search(r"\bratsql\b|rat-\s*sql", quote, re.I):
+        score -= 6
+    if citation_reference_count(quote) >= 4:
+        score -= 5
     english = quote.lower()
     if any(token in english for token in tokens):
         score += 2
@@ -496,6 +547,16 @@ class CollectCitationsTool(_Tool):
         batch = collect_candidate_citations(missing, config=ctx.config, openalex=ctx.openalex, per_paper_limit=limit)
         for work in batch.citing_works:
             ctx.works[str(work["paper_id"])] = work
+        # 引用论文元数据（标题/作者/ORCID/机构）落盘，供报告、看板和身份核验回查。
+        if ctx.store is not None:
+            existing = []
+            if ctx.store.exists("citing_works.json"):
+                existing = ctx.store.read_json("citing_works.json") or []
+            merged_works = {str(item.get("paper_id")): item for item in existing if item.get("paper_id")}
+            merged_works.update(
+                {str(item.get("paper_id")): item for item in batch.citing_works if item.get("paper_id")}
+            )
+            ctx.store.write_json("citing_works.json", list(merged_works.values()))
 
         # 每次 collect 只收集“新代表作”的引用，批内 id 从 cit-0001 起；
         # 合并进既有候选时必须重新编号并跳过已存在 (cited, citing) 对，避免静默去重。
@@ -852,6 +913,12 @@ class LocateCitationTool(MatchReferenceTool):
             mentions = [item for item in mentions if _has_title_signal(item, pages, tokens)]
         if marker:
             mentions.extend(_marker_mentions(pages, marker))
+        # 短引必须真的指向本代表作，否则丢弃（防止标题泛词/参考列表误命中）
+        mentions = [
+            item
+            for item in mentions
+            if _quote_targets_paper(item.quote, title, _first_surname(authors), year, marker)
+        ]
         # 去重后按出现顺序保留
         unique: dict[tuple[int, int, int], object] = {}
         for item in mentions:
@@ -913,23 +980,37 @@ class LocateCitationTool(MatchReferenceTool):
                 },
             )
 
-        mention, selection = _select_mention(ctx, title, mentions)
-        page_text = next((page.text for page in pages if page.page == mention.page), "")
-        context, (left, right) = _context_window(page_text, mention.start, mention.end)
+        primary, selection = _select_mention(ctx, title, mentions)
+        # 同一文档可能多处讨论目标论文：保留最多 3 处不同句子，
+        # 避免只取到一句背景列举而漏掉方法采用/评价句。
+        ordered = [primary] + [item for item in mentions if item is not primary]
+        selected_mentions = ordered[:3]
+        notable_ids = _notable_author_ids(
+            ctx,
+            ctx.works.get(doc.paper_id),
+            ctx.config.run.selection.notable_h_index,
+        )
         ctx.evidence_seq = max(
             ctx.evidence_seq, _max_seq("ev-", [item.evidence_id for item in state.evidence])
         )
-        ctx.evidence_seq += 1
-        evidence = Evidence(
-            evidence_id=f"ev-{ctx.evidence_seq:04d}",
-            citation_id=citation_id,
-            document_id=document_id,
-            quote=mention.quote,
-            context=context,
-            page=mention.page,
-            offsets=(left, right),
-            verification_status=VerificationStatus.VERIFIED,
-        )
+        evidence_items: list[Evidence] = []
+        for mention in selected_mentions:
+            page_text = next((page.text for page in pages if page.page == mention.page), "")
+            context, (left, right) = _context_window(page_text, mention.start, mention.end)
+            ctx.evidence_seq += 1
+            evidence_items.append(
+                Evidence(
+                    evidence_id=f"ev-{ctx.evidence_seq:04d}",
+                    citation_id=citation_id,
+                    document_id=document_id,
+                    quote=mention.quote,
+                    context=context,
+                    page=mention.page,
+                    offsets=(left, right),
+                    verification_status=VerificationStatus.VERIFIED,
+                    notable_author_ids=notable_ids,
+                )
+            )
         updates = [
             {
                 "collection": "candidate_citations",
@@ -954,9 +1035,9 @@ class LocateCitationTool(MatchReferenceTool):
             tool=self.spec.name,
             ok=True,
             data={
-                "evidence": [evidence.model_dump(mode="json")],
+                "evidence": [item.model_dump(mode="json") for item in evidence_items],
                 "updates": updates,
-                "selection": selection,
+                "selection": {"primary": selection, "count": len(evidence_items)},
             },
         )
 
@@ -998,6 +1079,24 @@ class ExpandContextTool(_Tool):
 
     def _pages(self, document_id: str, state: Any) -> list[PageText]:
         return MatchReferenceTool._pages(self, document_id, state)
+
+
+def _notable_author_ids(ctx: Any, work: dict[str, Any] | None, threshold: int) -> list[str]:
+    """按 h-index 找出引用论文中的高影响力作者候选。
+
+    只负责“找出值得核验的人”，不直接认定为知名学者；最终头衔由
+    verify_scholar 从官方页面/ORCID 读取。失败的作者查询直接跳过。
+    """
+
+    ids: list[str] = []
+    for author in list((work or {}).get("authors") or [])[:8]:
+        author_id = str(author.get("author_id") or "")
+        if not author_id:
+            continue
+        summary = ctx.author_summary(author_id)
+        if int(summary.get("h_index") or 0) >= threshold:
+            ids.append(author_id)
+    return list(dict.fromkeys(ids))
 
 
 def _classify(
@@ -1093,6 +1192,9 @@ class ClassifyCitationTool(_Tool):
         if ambiguous_attribution(quote):
             sentiment = Sentiment.NEUTRAL
             reason = f"{reason}；句中并列引用过多，无法确认评价指向本代表作，不纳入正向结论"
+        # 课程要求的高价值证据有两类，满足其一即可纳入：
+        #   1) 明确的正面评价（且评价词已确认指向本代表作）；
+        #   2) 被后续研究直接采用、扩展、复用数据或代码（不要求同时有评价词）。
         adopted = any(
             item
             in {
@@ -1100,12 +1202,21 @@ class ClassifyCitationTool(_Tool):
                 CitationType.METHOD_EXTENSION,
                 CitationType.DATASET_REUSE,
                 CitationType.CODE_REUSE,
-                CitationType.COMPARISON,
-                CitationType.THEORY,
             }
             for item in types
         )
-        included = sentiment == Sentiment.POSITIVE and adopted
+        if adopted and not adoption_supported(quote, target_title):
+            # 只有 “Wang et al., 2020” 这类泛指线索时，不能确认采用对象；
+            # 保留分类供人工复核，但不再按“方法采用”纳入。
+            adopted = False
+            reason = f"{reason}；句中缺少代表作专有线索，不能确认采用对象"
+        if adopted and not adoption_verb_present(quote):
+            # “X proposes ...”只是方法描述，不等于后续研究采用了它。
+            adopted = False
+            reason = f"{reason}；句子仅描述方法，未出现采用/应用/扩展动词"
+        included = (adopted and sentiment is not Sentiment.NEGATIVE) or (
+            sentiment is Sentiment.POSITIVE
+        )
         return ToolResult(
             tool=self.spec.name,
             ok=True,
@@ -1118,7 +1229,7 @@ class ClassifyCitationTool(_Tool):
                             "citation_types": [item.value for item in types],
                             "sentiment": sentiment.value,
                             "included": included,
-                            "reason": f"{reason}（{'纳入正面结论' if included else '不计入正面结论'}）",
+                            "reason": f"{reason}（{'纳入实质性正向影响' if included else '不计入正向结论'}）",
                         },
                     }
                 ]
@@ -1129,12 +1240,16 @@ class ClassifyCitationTool(_Tool):
 class VerifyScholarTool(_Tool):
     spec = ToolSpec(
         name="verify_scholar",
-        description="核验引用者头衔/奖项/机构归属（需提供官方个人页 URL）。",
+        description="核验引用者头衔/奖项/机构归属（优先用官方个人页；没有则退回 ORCID 公开档案）。",
         input_schema=_schema(
             {"author_id": {"type": "string"}, "url": {"type": "string"}, "organization": {"type": "string"}},
-            ["author_id", "url"],
+            ["author_id"],
         ),
-        stages=(WorkflowStage.SCHOLAR_VERIFICATION,),
+        stages=(
+            WorkflowStage.CITATION_ANALYSIS,
+            WorkflowStage.SCHOLAR_VERIFICATION,
+            WorkflowStage.SYNTHESIS,
+        ),
         search=True,
     )
 
@@ -1146,11 +1261,30 @@ class VerifyScholarTool(_Tool):
         record = ctx.openalex.get_author(author_id.split(":", 1)[1])
         author = build_author(record)
         organization = str(arguments.get("organization") or (author.affiliations[0] if author.affiliations else ""))
+        url = str(arguments.get("url") or "").strip()
+        if not url and author.orcid:
+            # 没有官方主页时退回 ORCID 公开档案（仍属官方来源）
+            url = f"https://orcid.org/{author.orcid}"
+        if not url:
+            # 没有官方来源也要落一条 insufficient 记录，避免 Agent 反复重试同一作者。
+            verification = ScholarVerification(
+                author_id=author_id,
+                organization=organization or None,
+                status=VerificationStatus.INSUFFICIENT,
+            )
+            return ToolResult(
+                tool=self.spec.name,
+                ok=True,
+                data={
+                    "verifications": [verification.model_dump(mode="json")],
+                    "message": f"{author.name} 没有可核验的官方页面或 ORCID，记为 insufficient",
+                },
+            )
         verification = verify_scholar(
-            author_id,
             author.name,
             organization,
-            str(arguments["url"]),
+            url,
+            author_id=author_id,
         )
         return ToolResult(
             tool=self.spec.name,

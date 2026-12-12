@@ -28,10 +28,10 @@ def test_stage_budget_forces_next_stage() -> None:
     controller._stage_used["citation_analysis"] = 2
 
     assert controller._enforce_stage_budget(state, 7) is True
-    assert state.stage == WorkflowStage.SYNTHESIS
+    assert state.stage == WorkflowStage.SCHOLAR_VERIFICATION
     decision = state.decisions[-1]
     assert decision.action == "advance_stage"
-    assert decision.arguments["to"] == WorkflowStage.SYNTHESIS.value
+    assert decision.arguments["to"] == WorkflowStage.SCHOLAR_VERIFICATION.value
     assert "上限 2" in decision.reason
 
 

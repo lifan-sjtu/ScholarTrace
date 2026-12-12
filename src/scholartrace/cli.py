@@ -84,8 +84,10 @@ def _citing_titles(store: RunStore) -> dict[str, str]:
         return {}
     titles: dict[str, str] = {}
     for work in store.read_json("citing_works.json"):
-        work_id = str(work.get("id", "")).rsplit("/", 1)[-1]
-        titles[work_id] = work.get("title") or "未知文献"
+        raw_id = work.get("paper_id") or work.get("id") or ""
+        work_id = str(raw_id).replace("openalex:", "").rsplit("/", 1)[-1]
+        if work_id:
+            titles[f"openalex:{work_id}"] = work.get("title") or "未知文献"
     return titles
 
 
@@ -117,6 +119,7 @@ def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest)
         scope=None,
         documents_by_id={document.document_id: document for document in state.documents},
         citations_by_id={citation.citation_id: citation for citation in state.candidate_citations},
+        citing_titles=_citing_titles(store),
     )
     (store.run_dir / "research_report.html").write_text(html, encoding="utf-8")
     store.write_manifest(manifest)
@@ -197,6 +200,14 @@ def run_research(args: argparse.Namespace) -> int:
             print(f"[ScholarTrace] 找不到可恢复的产物：{source.run_dir}", file=sys.stderr)
             return 2
         state = loaded.model_copy(update={"run_id": run_id, "decisions": [], "finished": False, "stop_reason": None})
+        # 引用论文元数据不属于 Pydantic 集合，必须单独带到新 run，
+        # 否则续跑时新定位的证据拿不到作者信息，无法触发身份核验。
+        if source.exists("citing_works.json"):
+            works = source.read_json("citing_works.json") or []
+            store.write_json("citing_works.json", works)
+            for work in works:
+                if isinstance(work, dict) and work.get("paper_id"):
+                    context.works[str(work["paper_id"])] = work
 
     policy = args.policy or ("rule" if config.run.mode == "baseline" else "llm")
     if policy == "rule":
@@ -850,6 +861,7 @@ def run_report(args: argparse.Namespace) -> int:
         scope=scope,
         documents_by_id={document.document_id: document for document in documents},
         citations_by_id={citation.citation_id: citation for citation in citations},
+        citing_titles=citing_titles,
     )
     (store.run_dir / "research_report.html").write_text(html, encoding="utf-8")
     store.write_json("claims.json", [claim.model_dump(mode="json") for claim in state.claims])

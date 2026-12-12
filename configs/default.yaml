@@ -13,6 +13,7 @@ run:
     representative_papers: 3
     candidates_per_paper: 50
     fulltext_checks_per_paper: 15
+    notable_h_index: 40
   budget:
     max_steps: 200
     max_llm_calls: 150

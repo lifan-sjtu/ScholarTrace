@@ -23,6 +23,16 @@
 **已实现（WP1–WP6 + agent 框架）**：OpenAlex 作者检索与消歧（ORCID 交叉核验）、
 代表作选择、候选引用收集、开放全文获取与解析、引用句定位（含数字引用标记匹配）、
 引用用途/倾向分类、知名学者身份核验、中文报告与 claims/coverage。
+
+身份核验链路已打通：定位到的证据会按引用论文作者的 h-index（默认 ≥40，可在
+`run.selection.notable_h_index` 调整）标出高影响力作者候选；Agent 在结束前必须
+逐个调用 `verify_scholar`，从 ORCID 公开雇佣记录或官方页面读取头衔/机构原文，
+核验不到就记 `insufficient`，不把“h-index 高”直接写成“知名学者”。
+
+覆盖调度按代表作轮询：全文下载与引用定位都优先处理“已有证据最少”的代表作，
+避免第一篇吃光预算；同一文档最多保留 3 处不同引用句。正向证据口径为
+“明确正面评价”或“直接采用/扩展/复用”，并且短引必须出现代表作专有线索
+（RGAT/SG-Net 等）或至少 4 个标题实词，单纯 “Wang et al., 2020” 的并列列举不计入。
 结论合成（`research/synthesis.py`）为每条 claim 绑定 evidence_id，报告中可回查；
 分类前有两条精度守卫：正向评价词须靠近代表作线索、并列引用 ≥4 篇时降为 neutral
 （见 [docs/evidence_review.md](docs/evidence_review.md) 的人工复核记录）。

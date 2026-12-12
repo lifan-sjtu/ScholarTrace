@@ -28,6 +28,7 @@ def render_report(
     scope: dict | None = None,
     documents_by_id: dict | None = None,
     citations_by_id: dict | None = None,
+    citing_titles: dict[str, str] | None = None,
 ) -> str:
     env = Environment(
         loader=FileSystemLoader(str(TEMPLATE_DIR)),
@@ -50,6 +51,7 @@ def render_report(
         scope=scope or {},
         documents_by_id=documents_by_id or {},
         citations_by_id=citations_by_id or {},
+        citing_titles=citing_titles or {},
     )
 
 
