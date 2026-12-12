@@ -37,9 +37,11 @@
 分类前有两条精度守卫：正向评价词须靠近代表作线索、并列引用 ≥4 篇时降为 neutral
 （见 [docs/evidence_review.md](docs/evidence_review.md) 的人工复核记录）。
 
-**正式运行示例**：`outputs/runs/formal-3/`（SJTU deepseek-chat，150 步）——
-150 条候选、18 篇全文、14 条正文证据、4 条结论（2 条挂证据）、71 个缺口；
-本次未发现可核验的知名学者正面引用，按“未发现≠不存在”如实记录，复核见
+**正式运行示例**：`outputs/runs/formal-11/`（SJTU deepseek-chat，92 步）——
+150 条候选、24 篇全文、19 条正文证据（4 条纳入实质性正向影响）、6 次身份核验、
+2/3 篇代表作有正文证据；TACL 2024 那篇在已获取全文中未定位到正文引用，按
+“未发现≠不存在”如实记录。运行后段模型在剩余组合上重复调用，触发停滞保护，
+报告与证据表仍完整生成。早期运行 `formal-3` 的人工复核见
 [docs/evidence_review.md](docs/evidence_review.md)。
 
 16 个工具已全部接到真实数据源；`research` 子命令运行完整 agent 循环：
