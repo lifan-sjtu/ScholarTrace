@@ -7,11 +7,11 @@
 
 | 步骤 | 状态 | 说明 |
 |---|---|---|
-| S2 citation contexts | 已实现，待 key | 代码已接入；匿名调用 429，需 `S2_API_KEY` |
-| GROBID | 客户端已实现，未部署 | `research/grobid.py` + TEI 解析/匹配已完成；Docker 镜像拉取未完成 |
+| S2 citation contexts | 已实现，匿名可用 | 匿名调用已返回 200；key 通过后限额更稳。真实 run 中 PDF 都成功，未触发兜底 |
+| GROBID | 客户端已实现，未部署 | `research/grobid.py` + TEI 解析/匹配已完成；C 盘仅剩约 6GB，镜像拉取卡住 |
 | 低产出代表作调度 | 已完成 | 连续 5 篇全文 0 证据即停止分配下载预算 |
 | Athar 正面评价分类器 | 部分完成 | SciCite 词表基线已落地；Athar 原始站点已失效，数据集未下载 |
-| 50–100 条标注 | 部分完成 | 已有 39 条真实标注（`data/evaluation/`），需继续扩充 |
+| 50–100 条标注 | 部分完成 | 已有 39 条人工复核标注（`data/evaluation/`），需继续人工扩充 |
 
 ## 0. 结论速览
 
