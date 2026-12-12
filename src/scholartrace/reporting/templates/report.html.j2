@@ -95,7 +95,7 @@
 <h2>4. 证据明细（仅列已核验）</h2>
 {% if verified %}
 <table>
-  <thead><tr><th>证据编号</th><th>被引代表作</th><th>引用文献</th><th>位置</th><th>倾向</th><th>引用用途</th><th>纳入</th><th>来源/版本</th><th>原文短引</th></tr></thead>
+  <thead><tr><th>证据编号</th><th>被引代表作</th><th>引用文献</th><th>位置</th><th>章节</th><th>倾向</th><th>引用用途</th><th>纳入</th><th>来源/版本</th><th>原文短引</th></tr></thead>
   <tbody>
   {% for item in verified %}
     {% set cit = citations_by_id.get(item.citation_id) %}
@@ -105,6 +105,7 @@
       <td>{{ cit.cited_paper_id if cit else "—" }}</td>
       <td>{{ citing_titles.get(cit.citing_paper_id, cit.citing_paper_id) if cit else "—" }}</td>
       <td>{% if item.page %}p.{{ item.page }}{% elif item.offsets %}offset {{ item.offsets[0] }}–{{ item.offsets[1] }}{% else %}—{% endif %}</td>
+      <td>{{ item.section or "—" }}</td>
       <td>{{ item.sentiment.value }}</td>
       <td>{{ item.citation_types | map(attribute="value") | join("、") or "—" }}</td>
       <td>{{ "是" if item.included else "否" }}</td>

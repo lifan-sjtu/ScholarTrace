@@ -5,6 +5,7 @@ from __future__ import annotations
 from scholartrace.research.fulltext import (
     PageText,
     citation_needles,
+    detect_section,
     find_mentions,
     open_access_pdf,
     split_sentences,
@@ -81,3 +82,13 @@ def test_find_mentions_accepts_short_method_name() -> None:
     mentions = find_mentions([PageText(1, text)], ["SG-Net", "Syntax-Guided"], per_needle=1)
     assert mentions
     assert "SG-Net" in mentions[0].quote
+
+
+def test_detect_section_finds_related_work_heading() -> None:
+    text = "1 Introduction\nWe study ABSA.\n2 Related Work\nMany methods exist.\nGraph Encoder\nThe input is a graph."
+    assert detect_section(text, len(text)) == "related_work"
+
+
+def test_detect_section_ignores_body_sentence_with_method_word() -> None:
+    text = "3 Method\nOur method is related to the encoder-decoder architecture.\nWe use RGAT."
+    assert detect_section(text, len(text)) == "method"

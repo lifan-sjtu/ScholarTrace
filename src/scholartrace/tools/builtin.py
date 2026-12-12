@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -21,6 +22,8 @@ from ..llm.client import RuleBasedLLM
 from ..research.classify import (
     adoption_supported,
     adoption_verb_present,
+    agent_role,
+    descriptive_citer,
     ambiguous_attribution,
     citation_reference_count,
     classify_quote,
@@ -29,6 +32,8 @@ from ..research.classify import (
 from ..research.fulltext import (
     PageText,
     citation_needles,
+    detect_section,
+    detect_section_from_pdf,
     download_pdf,
     extract_pages,
     find_mentions,
@@ -993,9 +998,11 @@ class LocateCitationTool(MatchReferenceTool):
             ctx.evidence_seq, _max_seq("ev-", [item.evidence_id for item in state.evidence])
         )
         evidence_items: list[Evidence] = []
+        combined_text = " ".join(page.text for page in pages)
         for mention in selected_mentions:
             page_text = next((page.text for page in pages if page.page == mention.page), "")
             context, (left, right) = _context_window(page_text, mention.start, mention.end)
+            section = detect_section_from_pdf(Path(doc.local_path), mention.page, mention.quote)
             ctx.evidence_seq += 1
             evidence_items.append(
                 Evidence(
@@ -1006,6 +1013,7 @@ class LocateCitationTool(MatchReferenceTool):
                     context=context,
                     page=mention.page,
                     offsets=(left, right),
+                    section=section,
                     verification_status=VerificationStatus.VERIFIED,
                     notable_author_ids=notable_ids,
                 )
@@ -1104,6 +1112,7 @@ def _classify(
     *,
     target_title: str = "",
     target_cue: str = "",
+    section: str | None = None,
 ) -> tuple[list[CitationType], Sentiment, str]:
     """优先让模型按证据原文判定用途/倾向；模型不可用时回退规则分类。"""
 
@@ -1118,6 +1127,11 @@ def _classify(
             "判定依据必须来自原文，不得推测；背景提及不能算方法采用。",
             "如果原文在夸别的方法/资源，不能记作对目标论文的正面评价。",
             (f"目标论文：{target_title}；线索：{target_cue}。" if target_title else ""),
+            f"章节：{section or '未知'}。",
+            "只有当句子主语是引用论文自身（we/our/this paper/our model），且在方法/实验部分"
+            "采用或扩展目标论文时，才标 method_adoption/method_extension；"
+            "如果主语是 Wang et al./the authors of SG-Net/R-GAT，说明是在描述代表作本身，"
+            "应标 background/theory，不能算引用论文的采用。",
             f"引用原文：{quote[:1200]}",
         ]
         try:
@@ -1182,7 +1196,11 @@ class ClassifyCitationTool(_Tool):
                 target_cue = f"{surname[0]} et al., {paper.year or ''}".strip()
             break
         types, sentiment, reason = _classify(
-            model_text, self.context, target_title=target_title, target_cue=target_cue
+            model_text,
+            self.context,
+            target_title=target_title,
+            target_cue=target_cue,
+            section=evidence.section,
         )
         # 证据精度守卫：评价词须靠近本代表作线索；并列引用过多时指向不可确认
         if sentiment == Sentiment.POSITIVE and not positive_supported(quote):
@@ -1209,10 +1227,29 @@ class ClassifyCitationTool(_Tool):
             # 保留分类供人工复核，但不再按“方法采用”纳入。
             adopted = False
             reason = f"{reason}；句中缺少代表作专有线索，不能确认采用对象"
-        if adopted and not adoption_verb_present(quote):
+        if adopted and not adoption_verb_present(quote) and evidence.section != "method":
             # “X proposes ...”只是方法描述，不等于后续研究采用了它。
+            # 方法章节中的 “two RGATs capture ...” 这类句子允许没有 use/adopt 动词，
+            # 但仍要过下面的主语判断。
             adopted = False
             reason = f"{reason}；句子仅描述方法，未出现采用/应用/扩展动词"
+        role = agent_role(quote)
+        if adopted and role == "target":
+            adopted = False
+            reason = f"{reason}；句子主语是代表作作者/方法本身，属于描述而非引用论文采用"
+        elif adopted and role == "citer" and descriptive_citer(quote):
+            adopted = False
+            reason = f"{reason}；引用论文只是在介绍/综述代表作，不是采用"
+        elif adopted and role == "generic":
+            if evidence.section in {"related_work", "introduction", "background"}:
+                adopted = False
+                reason = f"{reason}；位于 {evidence.section} 章节，不能确认引用论文采用"
+            elif evidence.section == "experiments":
+                adopted = False
+                reason = f"{reason}；位于实验/baseline 章节，不能确认引用论文采用"
+            elif evidence.section != "method":
+                adopted = False
+                reason = f"{reason}；缺少方法章节证据，不能确认引用论文采用"
         included = (adopted and sentiment is not Sentiment.NEGATIVE) or (
             sentiment is Sentiment.POSITIVE
         )

@@ -19,6 +19,8 @@ from ..providers.errors import ProviderError
 __all__ = [
     "Mention",
     "PageText",
+    "detect_section",
+    "detect_section_from_pdf",
     "download_pdf",
     "extract_pages",
     "find_mentions",
@@ -246,6 +248,90 @@ def _sentence_bounds(text: str, position: int, length: int) -> tuple[int, int]:
     stripped = window[left:right]
     lead = len(stripped) - len(stripped.lstrip())
     return start + left + lead, start + left + len(stripped.rstrip())
+
+
+_SECTION_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"\bintroduction\b", "introduction"),
+    (r"\brelated works?\b", "related_work"),
+    (r"\bbackground\b", "background"),
+    (r"\bpreliminar(y|ies)\b", "background"),
+    (r"\bbaselines?\b", "experiments"),
+    (r"\bexperiment(s|al)?\b", "experiments"),
+    (r"\bresults?\b", "experiments"),
+    (r"\bmethod(s|ology)?\b", "method"),
+    (r"\bapproach\b", "method"),
+    (r"\bmodel\b", "method"),
+    (r"\bconclusion(s)?\b", "conclusion"),
+    (r"\bdiscussion\b", "discussion"),
+    (r"\breferences?\b", "references"),
+)
+_SECTION_VERB = re.compile(
+    r"\b(is|are|was|were|has|have|can|could|may|might|will|would|"
+    r"propose|proposes|use|uses|used|using|achieve|achieves)\b",
+    re.IGNORECASE,
+)
+_SECTION_NUMBER = re.compile(r"^\d+(?:\.\d+)*\s+")
+
+
+def detect_section(text: str, offset: int) -> str | None:
+    """从引用句往前找最近的章节标题，返回统一的 section 名。
+
+    只认短标题行（无句末标点、不含谓语动词），避免把 “Our method is ...”
+    这类正文句子当成标题。找不到已知关键词时，若有编号标题则归为 method；
+    否则返回 None，交给后续的主语判断兜底。
+    """
+
+    lines = text[: max(0, offset)].splitlines()[-200:]
+    numbered: str | None = None
+    for line in reversed(lines):
+        stripped = line.strip()
+        if not stripped or len(stripped) > 90 or stripped.endswith((".", ",", ";", ":")):
+            continue
+        if not re.match(r"^(?:\d+(?:\.\d+)*\s+)?[A-Z]", stripped):
+            continue
+        if _SECTION_VERB.search(stripped):
+            continue
+        low = stripped.lower()
+        for pattern, name in _SECTION_PATTERNS:
+            if re.search(pattern, low):
+                return name
+        if numbered is None and _SECTION_NUMBER.match(stripped):
+            numbered = stripped
+    return "method" if numbered else None
+
+
+def detect_section_from_pdf(pdf_path: Path, page_number: int, quote: str) -> str | None:
+    """用 PDF 原始分页文本（保留换行）判断引用句所在章节。
+
+    ``extract_pages`` 会把整页压成一行，无法识别标题；这里重新读取该页
+    原始文本，先定位引用句所在行，再往前找标题。找不到时返回 None。
+    """
+
+    import fitz  # PyMuPDF，按需导入
+
+    try:
+        with fitz.open(str(pdf_path)) as doc:
+            raw = doc[page_number - 1].get_text("text")
+    except Exception:  # noqa: BLE001 - 章节检测失败不应影响证据定位
+        return None
+    lines = raw.splitlines()
+    norm_lines = [re.sub(r"\s+", " ", line).strip() for line in lines]
+    raw_norm = " ".join(norm_lines)
+    prefix = re.sub(r"\s+", " ", quote[:40]).strip()
+    index = raw_norm.find(prefix)
+    if index < 0:
+        index = raw_norm.find(prefix[:20])
+    # 把归一化文本中的位置映射回原始行号，兼容引用句跨行的情况。
+    line_index = 0
+    if index >= 0:
+        cursor = 0
+        for line_number, norm_line in enumerate(norm_lines):
+            if cursor + len(norm_line) >= index:
+                line_index = line_number
+                break
+            cursor += len(norm_line) + 1
+    window = "\n".join(lines[: line_index + 1])
+    return detect_section(window, len(window))
 
 
 def find_mentions(

@@ -26,6 +26,8 @@ from ..schemas import CitationType, Sentiment
 
 __all__ = [
     "adoption_supported",
+    "agent_role",
+    "descriptive_citer",
     "adoption_verb_present",
     "ambiguous_attribution",
     "citation_reference_count",
@@ -334,3 +336,44 @@ def adoption_verb_present(quote: str) -> bool:
     """句中是否有“采用/应用/扩展”类动词；仅描述方法（proposes）不算采用。"""
 
     return bool(_ADOPTION_VERB.search(quote))
+
+
+_CITER_ROLE = re.compile(
+    r"\b(we|our|this paper|this work|this study|our model|our method|"
+    r"our approach|the proposed (?:model|method|approach))\b",
+    re.IGNORECASE,
+)
+_TARGET_ROLE_START = re.compile(
+    r"^\s*(?:\d+\)\s*)?(?:r-gat|rgat|sg-net|"
+    r"the authors? of\s+(?:sg-net|r-gat|rgat)|wang et al\.?)\b",
+    re.IGNORECASE,
+)
+
+
+def agent_role(quote: str) -> str:
+    """判断引用句的动作主体是谁。
+
+    - citer：引用论文自身（we/our/this paper/our model）；
+    - target：代表作作者或方法本身（R-GAT proposes... / The authors of SG-Net used...）；
+    - generic：没有明确主语（... are applied to encode each node）。
+    """
+
+    if _CITER_ROLE.search(quote):
+        return "citer"
+    if _TARGET_ROLE_START.match(quote):
+        return "target"
+    return "generic"
+
+
+_DESCRIPTIVE_CITER = re.compile(
+    r"\b(?:we|this paper|this survey|this subsection)\b[^.]{0,50}"
+    r"\b(?:introduce|introduces|review|reviews|describe|describes|discuss|discusses|"
+    r"summarize|summarizes|present|presents)\b",
+    re.IGNORECASE,
+)
+
+
+def descriptive_citer(quote: str) -> bool:
+    """引用论文只是在“介绍/综述/描述”代表作，而不是采用它。"""
+
+    return bool(_DESCRIPTIVE_CITER.search(quote))

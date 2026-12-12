@@ -247,3 +247,59 @@ def test_classify_citation_rejects_generic_aspect_sentiment_list() -> None:
     result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[evidence]))
     patch = result.data["updates"][0]["patch"]
     assert patch["included"] is False
+
+
+def test_classify_citation_rejects_generic_related_work_description() -> None:
+    registry = default_registry(SimpleNamespace())
+    evidence = _evidence(
+        quote="Then, relational graph neural networks, such as RGAT (Wang et al. 2020b), are applied to encode each node.",
+        section="related_work",
+    )
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[evidence]))
+    assert result.data["updates"][0]["patch"]["included"] is False
+
+
+def test_classify_citation_keeps_method_section_dual_rgat() -> None:
+    """LGESQL 的 Dual RGAT 是真正的采用，不能因为句中没有 use/adopt 动词而误杀。"""
+
+    class _LLM:
+        supports_generation = True
+
+        def complete_json(self, *, system: str, user: str) -> dict[str, object]:
+            return {
+                "citation_types": ["method_adoption"],
+                "sentiment": "neutral",
+                "reason": "引用论文在方法章节使用两个 RGAT",
+            }
+
+    ctx = SimpleNamespace(
+        config=SimpleNamespace(target=SimpleNamespace(english_name="Rui Wang")),
+        llm=_LLM(),
+    )
+    registry = default_registry(ctx)
+    evidence = _evidence(
+        quote="In each layer l, two RGATs (Wang et al., 2020b) capture the structure of the original graph and line graph.",
+        section="method",
+    )
+    state = _state(
+        evidence=[evidence],
+        representative_papers=[
+            {
+                "paper_id": "openalex:W1",
+                "title": "Relational Graph Attention Network for Aspect-based Sentiment Analysis",
+                "year": 2020,
+            }
+        ],
+        candidate_citations=[
+            {
+                "citation_id": "cit-0001",
+                "cited_paper_id": "openalex:W1",
+                "citing_paper_id": "openalex:C1",
+                "source": "openalex",
+            }
+        ],
+    )
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, state)
+    patch = result.data["updates"][0]["patch"]
+    assert patch["included"] is True
+    assert "method_adoption" in patch["citation_types"] or "method_extension" in patch["citation_types"]
