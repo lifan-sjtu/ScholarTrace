@@ -8,12 +8,12 @@
 | 限制 | 最值得用的方法 | 来源 | 状态 |
 |---|---|---|---|
 | 全文覆盖率 16%、TACL 0 证据 | Semantic Scholar `contextsWithIntent`：不下载 PDF 也能拿引用句和意图 | S2 Graph API Swagger | **已接入** `find_open_version` 兜底 |
-| 正面评价稀少/漏检 | Athar citation sentiment 数据集 + 少样本分类；SciCite intents 做先验 | eLife citation-sentiment-analysis；SciCite | 词表基线已落地 |
+| 正面评价稀少/漏检 | Athar citation sentiment 数据集 + 少样本分类；SciCite intents 做先验 | eLife citation-sentiment-analysis；SciCite | 词表基线已落地；Athar 数据集待下载 |
 | 代表作覆盖不均/不会换代表作 | 产出率调度 + `ResearchComplete` 式收敛 | open_deep_research；paper-qa | 未实现 |
-| Wang 2020a/b/c/d 消歧 | GROBID TEI `biblStruct` + `ref target` + 坐标 | GROBID 文档 | 未实现 |
+| Wang 2020a/b/c/d 消歧 | GROBID TEI `biblStruct` + `ref target` + 坐标 | GROBID 文档 | 客户端已实现；Docker 镜像未拉完 |
 | 知名学者识别弱 | Wikidata P166/P463/P108 按 ORCID 查奖项/学会/雇主 | Wikidata SPARQL | **已落地** |
 | 停止理由过度声称 | 用真实覆盖率生成 stop_reason；PaperQA `Reset`/`Complete` | paper-qa；open_deep_research | 部分落地 |
-| 没有评测指标 | SciCite/Athar 标注 + `scripts/evaluate_review.py` | SciCite；Athar | 评测脚本已落地 |
+| 没有评测指标 | SciCite/Athar 标注 + `scripts/evaluate_review.py` | SciCite；Athar | 脚本 + 39 条种子集已落地 |
 
 ## 1. 全文覆盖率低 / TACL 0 证据
 
@@ -52,8 +52,10 @@ GROBID 把 PDF 转成 TEI，参考文献是 `biblStruct`，正文引用通过 `r
 - 作者-年份 `Wang et al., 2020b` → 区分同作者同年多篇；
 - 章节标题 → 补 `Evidence.section`（目前只用 PyMuPDF 文本启发式）。
 
-部署成本：Docker + `grobid-core`，解析一篇约 1–3 秒。适合作为离线批量步骤，
-不适合放在每一步 agent 工具里同步调用。
+已实现 `research/grobid.py`：`parse_pdf()` 调 `/api/processFulltextDocument`，
+`extract_references()` 解析 `biblStruct` 与 `ref target`，`match_target()` 按
+DOI → 标题 → 年份匹配；`MatchReferenceTool` 会在设置 `GROBID_URL` 时优先走 TEI，
+失败回退正则。Docker 镜像 `grobid/grobid:0.8.2` 拉取较慢，本次未完成部署。
 
 ### 其他来源
 

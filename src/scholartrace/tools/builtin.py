@@ -40,6 +40,7 @@ from ..research.fulltext import (
     find_mentions,
     open_access_pdf,
 )
+from ..research.grobid import GROBID_URL, extract_references, match_target, parse_pdf
 from ..research.identity import verify_scholar
 from ..research.representatives import select_representatives
 from ..providers.openalex import short_id
@@ -876,6 +877,42 @@ class MatchReferenceTool(_Tool):
             (item for item in state.representative_papers if item.paper_id == paper_id),
             None,
         )
+        # 优先走 GROBID TEI：DOI/标题精确匹配正文 ref target，解决同年多篇论文消歧。
+        doc = next((item for item in state.documents if item.document_id == document_id), None)
+        target_paper = next(
+            (item for item in state.representative_papers if item.paper_id == paper_id),
+            None,
+        )
+        tei = ctx.grobid_tei.get(document_id)
+        if tei is None and GROBID_URL and doc is not None and doc.local_path:
+            tei = parse_pdf(Path(doc.local_path))
+            if tei:
+                ctx.grobid_tei[document_id] = tei
+        if tei:
+            references = extract_references(tei)
+            grobid_match = match_target(
+                references,
+                title=title,
+                doi=target_paper.doi if target_paper is not None else None,
+                year=year,
+            )
+            if grobid_match is not None and grobid_match.get("marker"):
+                marker = str(grobid_match["marker"])
+                ctx.markers[(document_id, paper_id)] = marker
+                return ToolResult(
+                    tool=self.spec.name,
+                    ok=True,
+                    data={
+                        "match": {
+                            "marker": marker,
+                            "entry": str(grobid_match.get("title") or "")[:600],
+                            "page": None,
+                            "score": 1000,
+                            "source": "grobid",
+                        }
+                    },
+                )
+
         match = _match_reference_entry(
             pages, title, _first_surname(authors), year, doi=target.doi if target else None
         )
