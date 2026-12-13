@@ -175,7 +175,8 @@
 | `formal-11` | 修复前运行，`human_review.json` 展示 4 条假阳性 |
 | `formal-12` | 修复后运行，`human_review.json` 展示 1 条正确纳入 |
 | `formal-15` | 含 LGESQL Dual RGAT 采用案例，可作为报告案例 |
-| `formal-18` | 最新代码运行，程序化停止理由 |
+| `formal-18` | 上一版代码运行，程序化停止理由 |
+| `formal-21` | 最终运行：21 篇全文、19 条证据、1 条 LGESQL 采用、1 条弱正面评价、程序化停止理由 |
 | `live-22-sjtu` | 早期 live run，`docs/evidence_review.md` 的复核对象 |
 
 其余 71 个实验 run、旧日志、`outputs/schemas.json`、`.pytest_cache`、`__pycache__` 已删除。
@@ -191,10 +192,12 @@
 
 ```bat
 :: 冒烟测试（不花模型）
-scriptsun_agent.bat rule smoke-1
+scripts
+un_agent.bat rule smoke-1
 
 :: 正式运行
-scriptsun_agent.bat llm formal-19
+scripts
+un_agent.bat llm formal-19
 
 :: 浏览器看板
 scripts\serve_ui.bat 8787
@@ -203,7 +206,8 @@ scripts\serve_ui.bat 8787
 scripts\desktop_ui.bat
 
 :: 静态看板
-scriptsun_dashboard.bat formal-18
+scripts
+un_dashboard.bat formal-18
 
 :: 测试
 python -m pytest
