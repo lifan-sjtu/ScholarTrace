@@ -195,6 +195,9 @@ set GROBID_URL=http://localhost:8070
 
 ## 目录结构
 
+每个源码/脚本/配置文件的逐项说明见 [docs/code_map.md](docs/code_map.md)。
+
+
 ```
 src/scholartrace/
   cli.py            # research / resume / authors / citations / evidence / classify / verify / report / schemas
