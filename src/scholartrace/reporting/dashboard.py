@@ -56,11 +56,14 @@ details.dec summary{cursor:pointer;color:var(--blue);font-size:13px}
 
 JS = """
 const DATA = JSON.parse(document.getElementById('payload').textContent);
-const state = {q:'', paper:'', type:'', sentiment:'', included:false};
+const state = {q:'', paper:'', type:'', sentiment:'', kind:'', included:false, page:1};
+const PAGE_SIZE = 50;
 const $ = (s) => document.querySelector(s);
 const TYPE_NAMES = {background:'背景',theory:'理论',method_adoption:'方法采用',dataset_reuse:'数据复用',
   code_reuse:'代码复用',method_extension:'方法扩展',comparison:'对比',other:'其他'};
 const SENT_NAMES = {positive:'正面',negative:'负面',neutral:'中性',mixed:'混合',unknown:'未知'};
+const KIND_NAMES = {citer_evaluative:'引用论文评价',comparison_positive:'比较优势',
+  reported_result:'转述结果',weak_evaluative:'弱评价'};
 
 function esc(s){return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 
@@ -68,6 +71,7 @@ function match(e){
   if(state.paper && e.paper_id !== state.paper) return false;
   if(state.type && !e.types.includes(state.type)) return false;
   if(state.sentiment && e.sentiment !== state.sentiment) return false;
+  if(state.kind && e.evaluation_kind !== state.kind) return false;
   if(state.included && !e.included) return false;
   if(state.q){
     const hay = (e.quote+' '+e.context+' '+e.citing_title+' '+e.paper_title).toLowerCase();
@@ -78,8 +82,15 @@ function match(e){
 
 function render(){
   const rows = DATA.evidence.filter(match);
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  if(state.page > pages) state.page = pages;
+  const start = (state.page - 1) * PAGE_SIZE;
+  const visible = rows.slice(start, start + PAGE_SIZE);
   $('#count').textContent = rows.length + ' / ' + DATA.evidence.length;
-  $('#rows').innerHTML = rows.map((e,i) => {
+  $('#pageinfo').textContent = `第 ${state.page} / ${pages} 页`;
+  $('#prev').disabled = state.page <= 1;
+  $('#next').disabled = state.page >= pages;
+  $('#rows').innerHTML = visible.map((e,i) => {
     const tags = e.types.map(t => `<span class="tag">${TYPE_NAMES[t]||t}</span>`).join('') || '<span class="tag">未分类</span>';
     const detail = `
       <tr class="detail"><td colspan="8">
@@ -114,6 +125,9 @@ function init(){
   $('#sentiment').innerHTML = '<option value="">全部倾向</option>' + Object.entries(SENT_NAMES)
     .filter(([k]) => DATA.evidence.some(e => e.sentiment===k))
     .map(([k,v]) => `<option value="${k}">${v}</option>`).join('');
+  $('#kind').innerHTML = '<option value="">全部评价类型</option>' + Object.entries(KIND_NAMES)
+    .filter(([k]) => DATA.evidence.some(e => e.evaluation_kind===k))
+    .map(([k,v]) => `<option value="${k}">${v}</option>`).join('');
   const incl = document.querySelectorAll('.chip[data-incl]');
   incl.forEach(c => c.addEventListener('click', () => {
     state.included = !state.included; c.classList.toggle('on'); render();
@@ -121,7 +135,10 @@ function init(){
   $('#q').addEventListener('input', ev => { state.q = ev.target.value; render(); });
   $('#paper').addEventListener('change', ev => { state.paper = ev.target.value; render(); });
   $('#type').addEventListener('change', ev => { state.type = ev.target.value; render(); });
-  $('#sentiment').addEventListener('change', ev => { state.sentiment = ev.target.value; render(); });
+  $('#sentiment').addEventListener('change', ev => { state.sentiment = ev.target.value; state.page = 1; render(); });
+  $('#kind').addEventListener('change', ev => { state.kind = ev.target.value; state.page = 1; render(); });
+  $('#prev').addEventListener('click', () => { state.page -= 1; render(); });
+  $('#next').addEventListener('click', () => { state.page += 1; render(); });
   render();
 }
 document.addEventListener('DOMContentLoaded', init);
@@ -299,11 +316,13 @@ def render_dashboard(store: RunStore, *, generated_at: datetime | None = None) -
   <select id="paper"></select>
   <select id="type"></select>
   <select id="sentiment"></select>
+  <select id="kind"></select>
   <span class="chip" data-incl="1">仅看纳入结论</span>
   <span class="count" id="count"></span>
 </div>
 <table><thead><tr><th>证据</th><th>引用文献</th><th>被引代表作</th><th>位置</th><th>用途</th><th>倾向</th><th>评价类型</th><th>纳入</th></tr></thead>
 <tbody id="rows"></tbody></table>
+<div class="pager"><button id="prev">上一页</button><span id="pageinfo"></span><button id="next">下一页</button></div>
 <p class="muted">点击行展开：原文短引、上下文、页码、来源链接、判定理由。</p>
 </section>
 

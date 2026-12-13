@@ -45,6 +45,8 @@ class SelectionRules(_Model):
     # 引用论文作者 h-index 达到该值即视为“知名学者候选”，随后必须用
     # 官方页面/ORCID 雇佣记录核验头衔；阈值公开可调，不作为结论依据。
     notable_h_index: int = Field(default=40, ge=1, le=500)
+    # 明确不纳入代表作的论文 ID（例如全文不可得的高被引论文），选择时跳过。
+    exclude_paper_ids: list[str] = Field(default_factory=list)
 
 
 class BudgetConfig(_Model):

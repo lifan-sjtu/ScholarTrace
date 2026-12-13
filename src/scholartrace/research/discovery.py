@@ -70,6 +70,7 @@ def discover_target(
             start_year=config.run.time_range.start_year,
             end_year=config.run.time_range.end_year,
             author_id=author.author_id,
+            exclude_paper_ids=config.run.selection.exclude_paper_ids,
         )
         notes.append(f"候选作品 {len(works)} 篇，按被引排序选出 {len(papers)} 篇代表作")
     finally:

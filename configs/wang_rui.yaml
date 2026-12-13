@@ -13,6 +13,9 @@ run:
     candidates_per_paper: 50
     fulltext_checks_per_paper: 15
     notable_h_index: 40
+    # TACL 2024 被引很高但开放全文获取率过低，正文证据长期为 0；
+    # 按“可核查性”排除，自动选择下一篇高被引论文。
+    exclude_paper_ids: [openalex:W4392616472]
   budget:
     max_steps: 220
     max_llm_calls: 400

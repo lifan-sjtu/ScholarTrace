@@ -573,7 +573,7 @@ class SelectPapersTool(SearchPublicationsTool):
             start_year=ctx.config.run.time_range.start_year,
             end_year=ctx.config.run.time_range.end_year,
             author_id=author_id,
-            exclude_paper_ids=exclude,
+            exclude_paper_ids=list(dict.fromkeys(exclude + ctx.config.run.selection.exclude_paper_ids)),
         )
         data: dict[str, Any] = {
             "representative_papers": [paper.model_dump(mode="json") for paper in papers],
