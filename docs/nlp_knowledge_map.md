@@ -154,6 +154,56 @@ ScholarTrace 表面是“引用分析”，实际包含 7 个 NLP 子任务：
 - `research/grobid.py` 已实现 TEI 解析和 DOI/标题匹配；
 - Docker 镜像未拉成（镜像站网络 EOF），未连真实服务验证。
 
+## 5.5 自注意力：为什么它对引用分析很重要
+
+### 机制
+
+自注意力的核心是让每个 token 根据与其它 token 的相关性加权聚合信息：
+
+```text
+Attention(Q, K, V) = softmax(QK^T / sqrt(d_k)) V
+```
+
+在 Transformer encoder 中，Q/K/V 来自同一句话的不同线性投影，因此称为
+self-attention。多头注意力让模型同时学习多种关系（句法、指代、语义相似等）。
+
+### 对本项目的意义
+
+引用句的判断经常依赖**长距离依赖**：
+
+> “R-GAT (Wang et al., 2020), which reshapes the dependency tree, is **effective** for ABSA.”
+
+- “R-GAT” 和 “effective” 相距较远；
+- 词表规则只能看 120 字符窗口；
+- 自注意力可以让 “effective” 直接关注 “R-GAT”，同时忽略括号里的作者年份；
+- 这正是 `positive_evaluation` 和 `agent_role` 想用规则模拟的能力。
+
+### 三种可落地用法
+
+1. **引用语境编码**：用 SciBERT/DistilBERT 编码 `quote + context`，
+   取 [CLS] 或 attention pooling，接线性分类器，判断 adoption/sentiment。
+2. **评价对象归属**：提取目标方法名 token 对评价词 token 的注意力权重，
+   作为“这句话在夸谁”的可视化证据；注意力高不代表因果，但能辅助人工复核。
+3. **长上下文**：把 section 级别的上下文（方法段/实验段）一起编码，
+   而不是只看单句，缓解“we”指代和章节意图缺失。
+
+### 当前项目的限制
+
+- 本机没有 torch/transformers，暂时不能跑真实模型；
+- 标注只有 120 条，adoption 正例 11 条，直接 fine-tune 很容易过拟合；
+- 更稳妥的顺序是：冻结预训练 encoder + 线性探针 → 少量标注 → 再考虑微调；
+- 注意力权重只能作为辅助证据，不能替代人工判断。
+
+### 建议实验
+
+| 步骤 | 做法 | 目的 |
+|---|---|---|
+| 1 | 安装 `torch` CPU + `transformers`，加载 `distilbert-base-uncased` 或 SciBERT | 建立编码器 |
+| 2 | 冻结 encoder，取 [CLS] 向量，接 logistic regression | 与 NB/EM 基线比较 |
+| 3 | 5 折交叉验证，报告 adoption/sentiment 的 per-class F1 | 看是否真的优于词表 |
+| 4 | 提取目标方法名→评价词的注意力，人工抽查 20 条 | 验证“注意力是否指向正确对象” |
+| 5 | 若正例扩到 40–50 条，再尝试微调最后一层 | 控制过拟合风险 |
+
 ## 6. 检索与重排
 
 ### 相关工作
