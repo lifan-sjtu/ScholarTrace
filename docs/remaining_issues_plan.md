@@ -10,10 +10,12 @@
 | 停止理由程序化 | 已完成 |
 | 低产出代表作自动换选 | 已完成 |
 | arXiv provider | 已完成 |
-| Dashboard 评价类型 | 已完成 |
+| Dashboard 评价类型筛选/分页 | 已完成 |
 | 按 run 分解评测 | 已完成 |
 | GROBID 真实部署 | 阻塞：镜像站 blob EOF |
-| S2 contexts 真实验证 | 部分完成：匿名可用，真实 run 未触发兜底 |
+| S2 contexts 真实验证 | 已完成：`formal-22` 产生 1 条 `insufficient` 兜底证据 |
+| TACL 2024 覆盖 | 已完成：替换为《A Survey of Domain Adaptation for Machine Translation》，`formal-22` 3/3 代表作有证据 |
+| adoption 正例 40–50 条 | 未完成：当前 11 条，受数据可得性限制 |
 | Athar 分类器 | 阻塞：数据集站点失效 |
 | 身份核验增强 | 部分完成：Wikidata 已接入，官方 Fellow 名单未接入 |
 | 引用消歧真实验证 | 阻塞：GROBID 未部署 |
