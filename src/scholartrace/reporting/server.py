@@ -154,10 +154,15 @@ def _build_handler(run_root: Path):
     return Handler
 
 
-def serve(run_root: str | Path = "outputs/runs", host: str = "127.0.0.1", port: int = 8787) -> None:
+def make_server(run_root: str | Path = "outputs/runs", host: str = "127.0.0.1", port: int = 8787) -> ThreadingHTTPServer:
+    """构造 HTTP 服务（不启动），供桌面窗口嵌入或测试使用。"""
+
     root = Path(run_root)
-    handler = _build_handler(root)
-    httpd = ThreadingHTTPServer((host, port), handler)
+    return ThreadingHTTPServer((host, port), _build_handler(root))
+
+
+def serve(run_root: str | Path = "outputs/runs", host: str = "127.0.0.1", port: int = 8787) -> None:
+    httpd = make_server(run_root, host, port)
     print(f"[ScholarTrace] 交互式看板：http://{host}:{port}/  （Ctrl+C 停止）")
     try:
         httpd.serve_forever()

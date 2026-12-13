@@ -25,6 +25,9 @@ dev = [
     "pytest>=7.4",
     "pytest-cov>=5.0",
 ]
+desktop = [
+    "pywebview>=5.0",
+]
 
 [project.scripts]
 scholartrace = "scholartrace.cli:main"

@@ -84,6 +84,16 @@ python -m scholartrace.cli serve --port 8787
 点开证据看原文短引与上下文，另附结论表、覆盖率与决策记录。服务只监听 127.0.0.1，
 run_id 经过白名单校验。
 
+### 桌面窗口（原生弹窗，不是浏览器）
+
+```bat
+pip install -e ".[desktop]"
+scripts\desktop_ui.bat
+```
+
+会打开一个独立的 ScholarTrace 窗口，内部仍然是本地看板；关闭窗口后自动停止
+本地服务。适合课堂演示，不需要浏览器标签页。
+
 ### 命令行方式
 
 要求 Python 3.11+（推荐 3.11 或 3.12；本项目在 3.11.14 上测试）。
