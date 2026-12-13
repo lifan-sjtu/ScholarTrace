@@ -98,6 +98,7 @@ def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest)
     from .research.synthesis import ensure_claims
 
     state.stop_reason = stop_reason_summary(state, state.stop_reason)
+    manifest.stop_reason = state.stop_reason
     ensure_claims(state, _citing_titles(store))
     store.write_json("authors.json", [item.model_dump(mode="json") for item in state.authors])
     store.write_json(
