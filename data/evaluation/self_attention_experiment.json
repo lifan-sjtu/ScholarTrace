@@ -1,0 +1,93 @@
+{
+  "n": 120,
+  "positive": 13,
+  "adoption": {
+    "accuracy": 0.6583,
+    "macro_f1": 0.5588,
+    "per_class": {
+      "0": {
+        "precision": 1.0,
+        "recall": 0.6239,
+        "f1": 0.7684
+      },
+      "1": {
+        "precision": 0.2115,
+        "recall": 1.0,
+        "f1": 0.3492
+      }
+    }
+  },
+  "sentiment_positive_vs_rest": {
+    "accuracy": 0.6583,
+    "macro_f1": 0.5393,
+    "per_class": {
+      "0": {
+        "precision": 0.9459,
+        "recall": 0.6542,
+        "f1": 0.7735
+      },
+      "1": {
+        "precision": 0.1957,
+        "recall": 0.6923,
+        "f1": 0.3051
+      }
+    }
+  },
+  "attention_target_to_eval": {
+    "n_scored": 10,
+    "positive_mean": 0.0312,
+    "non_positive_mean": 0.0064
+  },
+  "examples": [
+    {
+      "quote": "• RGAT [60]: A relational graph attention network is proposed to make full use of the dependency label information, which is intuitively useful for the ABSA tas",
+      "label": "neutral",
+      "score": 0.0038
+    },
+    {
+      "quote": "• RGAT [60]: A relational graph attention network is proposed to make full use of the dependency label information, which is intuitively useful for the ABSA tas",
+      "label": "neutral",
+      "score": 0.0038
+    },
+    {
+      "quote": "• RGAT [60]: A relational graph attention network is proposed to make full use of the dependency label information, which is intuitively useful for the ABSA tas",
+      "label": "positive",
+      "score": 0.0038
+    },
+    {
+      "quote": "We compare with the current best-performing base- lines, including: BERT+SPC (Devlin et al., 2019), BERT+ADA (Rietzler et al., 2020), BERT+RGAT (Wang et al., 20",
+      "label": "neutral",
+      "score": 0.002
+    },
+    {
+      "quote": "• RGAT [60]: A relational graph attention network is pro- posed to make full use of the dependency label informa- tion, which is intuitively useful for the ABSA",
+      "label": "positive",
+      "score": 0.0033
+    },
+    {
+      "quote": "RGAT signiﬁcantly (p < 0.01) improves the performance, with an accuracy improvement of 2.85 percent on average.",
+      "label": "positive",
+      "score": 0.0164
+    },
+    {
+      "quote": "In particular, RGAT outperforms the state-of-the-art CDT model by 1.25 and 1.97 points on Restaurant with regard to accuracy and F1, respectively.",
+      "label": "positive",
+      "score": 0.0739
+    },
+    {
+      "quote": "In particular, RGAT outperforms GAT- Ratt on Twitter by 0.76 percent and 1.1 percent with regard to accuracy and F1, respectively.",
+      "label": "positive",
+      "score": 0.0846
+    },
+    {
+      "quote": "GAT gives a right sentiment in case 1 and a incorrect sentiment in case 2, while RGAT obtains the correct sentiment in both cases, which indicates that RGAT can",
+      "label": "positive",
+      "score": 0.0052
+    },
+    {
+      "quote": "Finally, despite the outstanding performance of previous models, our DR-BERT still outperforms the most advanced baseline (i.e., T-GCN or RGAT- BERT) no matter ",
+      "label": "negative",
+      "score": 0.0159
+    }
+  ]
+}
