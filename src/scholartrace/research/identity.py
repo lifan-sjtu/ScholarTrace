@@ -7,7 +7,7 @@ source_excerpt，并把官方 URL 与核验时间一起写进记录。
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
@@ -184,7 +184,7 @@ def verify_scholar(
                 official_url=entity or url,
                 source_excerpt="Wikidata: "
                 + "; ".join(dict.fromkeys(awards + memberships)),
-                checked_at=datetime.now(timezone.utc),
+                checked_at=datetime.now(UTC),
                 status=VerificationStatus.VERIFIED,
             )
     if orcid:
@@ -195,7 +195,7 @@ def verify_scholar(
     else:
         text = fetch_page_text(url, client=client, timeout=timeout)
     match = TITLE_PATTERNS.search(text)
-    checked_at = datetime.now(timezone.utc)
+    checked_at = datetime.now(UTC)
     if match is None:
         return ScholarVerification(
             author_id=author_id,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +49,7 @@ class RunStore:
 
     def save_checkpoint(self, state: Any, budget: Any | None = None) -> Path:
         payload = {
-            "saved_at": datetime.now(timezone.utc).isoformat(),
+            "saved_at": datetime.now(UTC).isoformat(),
             "state": _plain(state),
             "budget": _plain(budget) if budget is not None else None,
         }

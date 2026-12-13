@@ -1,7 +1,9 @@
 """按需下载仓库源码文件到 data/repos/<repo>/...（限流内、可重跑）。"""
 from __future__ import annotations
-import json, sys
+
+import json
 from pathlib import Path
+
 import httpx
 
 FILES = {

@@ -7,11 +7,10 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html import escape
 from typing import Any
 
-from ..schemas import Evidence
 from ..storage import RunStore
 
 CSS = """
@@ -238,7 +237,7 @@ def build_payload(store: RunStore) -> dict[str, Any]:
 def render_dashboard(store: RunStore, *, generated_at: datetime | None = None) -> str:
     """渲染单文件交互式 HTML；缺失的产物按空处理。"""
     payload = build_payload(store)
-    stamp = (generated_at or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M UTC")
+    stamp = (generated_at or datetime.now(UTC)).strftime("%Y-%m-%d %H:%M UTC")
     evidence = payload["evidence"]
     included = sum(1 for item in evidence if item["included"])
     sentiment: dict[str, int] = {}

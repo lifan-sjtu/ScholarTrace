@@ -11,29 +11,27 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 from typing import Any
 
+from ..llm.base import LLMError
+from ..providers.openalex import short_id
 from ..research.author_resolution import build_author, matches_institution, name_score, normalise
 from ..research.citations import collect_candidate_citations
-from ..llm.base import LLMError
-from ..llm.client import RuleBasedLLM
 from ..research.classify import (
     adoption_supported,
     adoption_verb_present,
     agent_role,
-    descriptive_citer,
     ambiguous_attribution,
     citation_reference_count,
     classify_quote,
+    descriptive_citer,
     positive_evaluation,
-    positive_supported,
 )
 from ..research.fulltext import (
     PageText,
     citation_needles,
-    detect_section,
     detect_section_from_pdf,
     download_pdf,
     extract_pages,
@@ -43,7 +41,6 @@ from ..research.fulltext import (
 from ..research.grobid import GROBID_URL, extract_references, match_target, parse_pdf
 from ..research.identity import verify_scholar
 from ..research.representatives import select_representatives
-from ..providers.openalex import short_id
 from ..schemas import (
     Citation,
     CitationType,
@@ -506,7 +503,6 @@ class SearchPublicationsTool(_Tool):
     )
 
     def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
-        ctx = self.context
         author_id = str(arguments["author_id"])
         works = self._load_works(author_id, state)
         summary = [
@@ -1130,7 +1126,6 @@ class LocateCitationTool(MatchReferenceTool):
             ctx.evidence_seq, _max_seq("ev-", [item.evidence_id for item in state.evidence])
         )
         evidence_items: list[Evidence] = []
-        combined_text = " ".join(page.text for page in pages)
         for mention in selected_mentions:
             page_text = next((page.text for page in pages if page.page == mention.page), "")
             context, (left, right) = _context_window(page_text, mention.start, mention.end)

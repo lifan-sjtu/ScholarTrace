@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections import Counter
 from pathlib import Path
@@ -27,7 +26,7 @@ TOKEN = re.compile(r"[a-z][a-z-]{2,}")
 
 def tokens(text: str) -> list[str]:
     words = [w for w in TOKEN.findall((text or "").lower()) if w not in STOP]
-    return words + [f"{a}_{b}" for a, b in zip(words, words[1:])]
+    return words + [f"{a}_{b}" for a, b in zip(words, words[1:], strict=False)]
 
 
 def build_vocab(texts: list[str], min_df: int = 2, max_features: int = 3000) -> dict[str, int]:
@@ -125,7 +124,8 @@ def main() -> int:
     rng = np.random.default_rng(42)
     pos = np.where(y == 1)[0].tolist()
     neg = np.where(y == 0)[0].tolist()
-    rng.shuffle(pos); rng.shuffle(neg)
+    rng.shuffle(pos)
+    rng.shuffle(neg)
     folds = [pos[i::5] + neg[i::5] for i in range(5)]
     sup_scores, em_scores = [], []
     for i in range(5):

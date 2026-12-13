@@ -1,6 +1,6 @@
 """dashboard 渲染：最小产物也能生成单文件概览页。"""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from scholartrace.reporting.dashboard import render_dashboard
 from scholartrace.storage import RunStore
@@ -32,7 +32,7 @@ def test_dashboard_renders_from_artifacts(tmp_path) -> None:
             }
         ],
     )
-    path = render_dashboard(store, generated_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    path = render_dashboard(store, generated_at=datetime(2026, 1, 1, tzinfo=UTC))
     html = open(path, encoding="utf-8").read()
     assert "ScholarTrace 证据看板" in html
     assert "Representative" in html

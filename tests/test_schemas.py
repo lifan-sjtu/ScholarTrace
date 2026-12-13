@@ -14,7 +14,6 @@ from scholartrace.schemas import (
     Decision,
     Document,
     Evidence,
-    EvidenceGap,
     Paper,
     VerificationStatus,
     WorkflowStage,

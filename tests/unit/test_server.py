@@ -15,7 +15,7 @@ from scholartrace.reporting.server import _build_handler
 
 @pytest.fixture()
 def run_root(tmp_path: Path) -> Path:
-    for run_id, evidence in (("run-a", 2), ("run-b", 0)):
+    for run_id, _evidence in (("run-a", 2), ("run-b", 0)):
         run_dir = tmp_path / run_id
         run_dir.mkdir(parents=True)
         state = {

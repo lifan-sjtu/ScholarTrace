@@ -1,7 +1,9 @@
 """抓取相关开源仓库的元数据与目录树，供离线研读。"""
 from __future__ import annotations
-import json, sys
+
+import json
 from pathlib import Path
+
 import httpx
 
 REPOS = [

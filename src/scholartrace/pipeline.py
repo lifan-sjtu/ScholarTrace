@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from .config import Config
 from .core.state import ResearchState
+from .providers.semantic_scholar import SemanticScholarClient
 from .schemas import (
     Author,
     Citation,
@@ -22,7 +23,6 @@ from .schemas import (
     ScholarVerification,
     WorkflowStage,
 )
-from .providers.semantic_scholar import SemanticScholarClient
 from .storage.artifacts import RunStore
 from .tools.context import ToolContext
 

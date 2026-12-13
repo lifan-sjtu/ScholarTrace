@@ -37,6 +37,9 @@
 | 证据表/覆盖统计/过程记录 | ✅ | evidence.json、coverage.json、decision_log.jsonl、tool_calls.jsonl |
 
 **结论**：系统验收基本满足，课程交付验收还差报告/PPT/人工复核。
+P1 进展：`formal-22` 已通过替换 TACL 2024 做到 **3/3 篇代表作有正文证据**，
+并产生 1 条 S2 contexts `insufficient` 兜底证据；看板已加评价类型筛选和分页；
+ruff 已通过。GROBID 仍受镜像网络阻塞，adoption 正例仍未达到 40–50 条。
 
 ## 2. 研究方法视角
 

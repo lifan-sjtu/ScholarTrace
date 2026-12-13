@@ -273,19 +273,6 @@ def ambiguous_attribution(quote: str, threshold: int = 4) -> bool:
     return count >= 3 and not _TARGET_CUE.search(quote)
 
 
-def positive_supported(quote: str, window: int = 120) -> bool:
-    """正向评价词是否出现在本代表作线索附近（同句、window 字符内）。"""
-
-    if re.search(r"\bratsql\b|rat-\s*sql", quote, re.I) and not re.search(
-        r"\brgats?\b|r-gat", quote, re.I
-    ):
-        return False
-    cue = _TARGET_CUE.search(quote)
-    if cue is None:
-        return False
-    return any(abs(match.start() - cue.start()) <= window for match in _EVALUATIVE.finditer(quote))
-
-
 _METHOD_CUE = re.compile(
     r"\brgats?\b|r-gat|\bsg-net\b|relational graph attention|syntax-guided",
     re.IGNORECASE,

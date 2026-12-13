@@ -11,7 +11,6 @@ from __future__ import annotations
 import socket
 import sys
 import threading
-from pathlib import Path
 
 import webview
 

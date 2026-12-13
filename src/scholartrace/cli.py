@@ -27,6 +27,9 @@ from .core.controller import Controller
 from .core.state import ResearchState
 from .llm.base import LLMConfigError
 from .llm.client import from_env
+from .llm.logged import LoggingLLM
+from .llm.policy import HeuristicPolicy
+from .pipeline import build_context, load_state
 from .providers import HttpClient, OpenAlexClient, ProviderError, UnpaywallClient
 from .providers.openalex import OPENALEX_BASE
 from .reporting.report import render_report
@@ -35,7 +38,6 @@ from .schemas import (
     Author,
     BudgetSnapshot,
     Citation,
-    CoverageSummary,
     Decision,
     Document,
     Evidence,
@@ -47,10 +49,6 @@ from .schemas import (
 )
 from .storage.artifacts import RunStore
 from .tools.builtin import default_registry
-from .tools.context import ToolContext
-from .llm.logged import LoggingLLM
-from .llm.policy import HeuristicPolicy
-from .pipeline import build_context, load_state
 
 
 def build_run_id() -> str:
@@ -94,7 +92,7 @@ def _citing_titles(store: RunStore) -> dict[str, str]:
 def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest) -> None:
     """把控制器状态完整落盘，并生成报告；供 agent 运行与 resume 共用。"""
 
-    from .reporting.report import build_coverage, render_report, stop_reason_summary
+    from .reporting.report import build_coverage, stop_reason_summary
     from .research.synthesis import ensure_claims
 
     state.stop_reason = stop_reason_summary(state, state.stop_reason)
@@ -477,7 +475,6 @@ def _write_evidence_csv(store: RunStore, evidence: list) -> None:
 
 def run_evidence(args: argparse.Namespace) -> int:
     """WP3：下载候选引用论文 PDF，抽取与代表作相关的原文句子（Evidence）。"""
-    import csv
 
     from .research.fulltext import (
         citation_needles,
@@ -796,7 +793,7 @@ def run_serve(args: argparse.Namespace) -> int:
 def run_report(args: argparse.Namespace) -> int:
     """WP6：从运行产物重建状态，生成中文 HTML 报告 + claims/coverage。"""
     from .core.state import ResearchState
-    from .reporting.report import build_coverage, render_report, stop_reason_summary
+    from .reporting.report import build_coverage
     from .research.synthesis import build_claims, claim_problems
 
     config = load_config(args.config)

@@ -43,3 +43,12 @@ scholartrace = ["reporting/templates/*.j2"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-q"
+
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]

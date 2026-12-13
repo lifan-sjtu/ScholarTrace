@@ -6,7 +6,7 @@
 
 import re
 
-from pydantic import Field, field_validator
+from pydantic import field_validator
 
 from .base import NonEmptyStr, SchemaBase
 from .enums import ParseStatus

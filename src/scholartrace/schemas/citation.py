@@ -1,6 +1,5 @@
 """Citation：后续论文 -> 目标代表作的一条引用关系。"""
 
-from pydantic import Field
 
 from .base import NonEmptyStr, SchemaBase
 from .enums import ReferenceStatus

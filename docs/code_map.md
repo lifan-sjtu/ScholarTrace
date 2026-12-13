@@ -176,7 +176,8 @@
 | `formal-12` | 修复后运行，`human_review.json` 展示 1 条正确纳入 |
 | `formal-15` | 含 LGESQL Dual RGAT 采用案例，可作为报告案例 |
 | `formal-18` | 上一版代码运行，程序化停止理由 |
-| `formal-21` | 最终运行：21 篇全文、19 条证据、1 条 LGESQL 采用、1 条弱正面评价、程序化停止理由 |
+| `formal-21` | 上一版最终运行：21 篇全文、19 条证据、1 条 LGESQL 采用 |
+| `formal-22` | 当前最终运行：24 篇全文、20 条证据、3/3 代表作覆盖、1 条 LGESQL 采用、1 条 S2 兜底 |
 | `live-22-sjtu` | 早期 live run，`docs/evidence_review.md` 的复核对象 |
 
 其余 71 个实验 run、旧日志、`outputs/schemas.json`、`.pytest_cache`、`__pycache__` 已删除。

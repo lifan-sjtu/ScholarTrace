@@ -32,7 +32,7 @@ class TimeRange(_Model):
     end_year: int = Field(default=2026, ge=1800, le=2100)
 
     @model_validator(mode="after")
-    def _ordered(self) -> "TimeRange":
+    def _ordered(self) -> TimeRange:
         if self.start_year > self.end_year:
             raise ValueError(f"start_year({self.start_year}) 不能大于 end_year({self.end_year})")
         return self

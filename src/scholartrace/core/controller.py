@@ -410,7 +410,7 @@ class Controller:
             buckets.setdefault(cite.cited_paper_id, []).append(cite)
 
         selected: list[Any] = []
-        for cited, items in buckets.items():
+        for items in buckets.values():
             prioritized = [item for item in items if related(item)] + [
                 item for item in items if not related(item)
             ]

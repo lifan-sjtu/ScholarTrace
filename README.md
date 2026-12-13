@@ -37,10 +37,11 @@
 分类前有两条精度守卫：正向评价词须靠近代表作线索、并列引用 ≥4 篇时降为 neutral
 （见 [docs/evidence_review.md](docs/evidence_review.md) 的人工复核记录）。
 
-**正式运行示例**：`outputs/runs/formal-21/`（SJTU deepseek-chat，74 步）——
-150 条候选、21 篇全文、19 条正文证据（1 条 LGESQL Dual RGAT 采用、1 条弱正面评价不纳入）、
-2 次身份核验、2/3 篇代表作有正文证据；TACL 2024 那篇在已获取全文中未定位到正文引用，
-按“未发现≠不存在”如实记录。早期运行 `formal-3` 的复核见
+**正式运行示例**：`outputs/runs/formal-22/`（SJTU deepseek-chat）——
+150 条候选、24 篇全文、20 条正文证据（1 条 LGESQL Dual RGAT 采用、1 条弱正面评价不纳入、
+1 条 S2 contexts 兜底 `insufficient`）、5 次身份核验、**3/3 篇代表作有正文证据**。
+TACL 2024 因开放全文获取率过低被替换为《A Survey of Domain Adaptation for Machine Translation》，
+配置里通过 `selection.exclude_paper_ids` 说明。早期运行 `formal-3` 的复核见
 [docs/evidence_review.md](docs/evidence_review.md)。
 
 16 个工具已全部接到真实数据源；`research` 子命令运行完整 agent 循环：
