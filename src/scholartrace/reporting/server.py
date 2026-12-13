@@ -144,7 +144,8 @@ def _build_handler(run_root: Path):
                     html_path = Path(render_dashboard(RunStore(run_root, run_id)))
                     html = html_path.read_text(encoding="utf-8")
                 except Exception as exc:  # noqa: BLE001 - 展示给使用者
-                    self._send(f"渲染失败：{exc}", 500, "text/plain; charset=utf-8")
+                    import traceback
+                    self._send(f"渲染失败：{exc}\n{traceback.format_exc()}", 500, "text/plain; charset=utf-8")
                     return
                 self._send(html)
                 return

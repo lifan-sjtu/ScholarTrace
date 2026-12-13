@@ -161,10 +161,7 @@ def _decisions(store: RunStore) -> list[dict[str, Any]]:
 
 def build_payload(store: RunStore) -> dict[str, Any]:
     """把运行产物整理成前端需要的扁平结构（隐藏实现细节，便于筛选）。"""
-    evidence = [
-        Evidence.model_validate(item)
-        for item in (_load_json(store.run_dir / "evidence.json", []) or [])
-    ]
+    evidence = list(_load_json(store.run_dir / "evidence.json", []) or [])
     citations = _load_json(store.run_dir / "candidate_citations.json", []) or []
     papers = _load_json(store.run_dir / "representative_papers.json", []) or []
     claims = _load_json(store.run_dir / "claims.json", []) or []
@@ -177,16 +174,16 @@ def build_payload(store: RunStore) -> dict[str, Any]:
 
     items = []
     for item in evidence:
-        citation = citation_index.get(item.citation_id) or {}
+        citation = citation_index.get(item.get("citation_id")) or {}
         citing_id = citation.get("citing_paper_id") or ""
         work = works.get(citing_id) or {}
         paper = paper_index.get(citation.get("cited_paper_id") or "") or {}
-        document = documents.get(item.document_id) or {}
+        document = documents.get(item.get("document_id")) or {}
         items.append(
             {
-                "evidence_id": item.evidence_id,
-                "citation_id": item.citation_id,
-                "document_id": item.document_id,
+                "evidence_id": item.get("evidence_id"),
+                "citation_id": item.get("citation_id"),
+                "document_id": item.get("document_id"),
                 "paper_id": citation.get("cited_paper_id") or "",
                 "paper_title": paper.get("title") or "",
                 "citing_title": work.get("title") or citation.get("citing_paper_id") or "",
@@ -194,17 +191,17 @@ def build_payload(store: RunStore) -> dict[str, Any]:
                 or (work.get("source_url") if isinstance(work, dict) else "")
                 or "",
                 "document_url": document.get("url") or "",
-                "page": item.page,
-                "section": item.section,
-                "offsets": f"{item.offsets[0]}-{item.offsets[1]}" if item.offsets else "",
-                "quote": item.quote,
-                "context": item.context,
-                "types": [t.value for t in item.citation_types],
-                "sentiment": item.sentiment.value,
-                "evaluation_kind": item.evaluation_kind,
-                "verification_status": item.verification_status.value,
-                "included": item.included,
-                "reason": item.reason,
+                "page": item.get("page"),
+                "section": item.get("section"),
+                "offsets": f"{item.get('offsets')[0]}-{item.get('offsets')[1]}" if item.get("offsets") else "",
+                "quote": item.get("quote"),
+                "context": item.get("context"),
+                "types": list(item.get("citation_types") or []),
+                "sentiment": item.get("sentiment"),
+                "evaluation_kind": item.get("evaluation_kind"),
+                "verification_status": item.get("verification_status"),
+                "included": item.get("included"),
+                "reason": item.get("reason"),
             }
         )
 
