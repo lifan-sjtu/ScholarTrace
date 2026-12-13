@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def _plain(payload: Any) -> Any:
@@ -20,6 +23,8 @@ def _plain(payload: Any) -> Any:
 
 class RunStore:
     def __init__(self, root: str | Path, run_id: str) -> None:
+        if not _RUN_ID.fullmatch(run_id or ""):
+            raise ValueError(f"非法 run_id：{run_id!r}（只允许字母、数字、点、下划线、连字符）")
         self.root = Path(root)
         self.run_id = run_id
         self.run_dir = self.root / run_id

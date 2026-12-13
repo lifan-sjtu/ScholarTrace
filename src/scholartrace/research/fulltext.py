@@ -87,6 +87,7 @@ def download_pdf(
     timeout: float = 90.0,
     max_retries: int = 2,
     client: httpx.Client | None = None,
+    max_bytes: int = 50 * 1024 * 1024,
 ) -> tuple[Path, str]:
     """下载 PDF 并校验；返回 (路径, sha256)。网络错误按指数退避重试。"""
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -114,6 +115,8 @@ def download_pdf(
                 raise ProviderError("响应不是 PDF 文件", status=response.status_code, url=url)
             if len(content) < 20_000:
                 raise ProviderError(f"PDF 文件过小（{len(content)} 字节）", url=url)
+            if len(content) > max_bytes:
+                raise ProviderError(f"PDF 文件过大（{len(content)} 字节）", url=url)
 
             path.write_bytes(content)
             return path, hashlib.sha256(content).hexdigest()
