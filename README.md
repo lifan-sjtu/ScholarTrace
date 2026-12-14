@@ -10,6 +10,10 @@
 
 ## 当前状态
 
+最新进度、最终运行数字、未解决问题和交付物清单见
+[docs/progress_and_issues.md](docs/progress_and_issues.md)。
+
+
 项目骨架已完成（P0 阶段）：
 
 - 数据契约冻结：Pydantic v2 模型 + 受控枚举（[docs/schemas.md](docs/schemas.md)）
