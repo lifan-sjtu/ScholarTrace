@@ -34,3 +34,10 @@
 - 方法采用/扩展；
 - 负向/质疑引用；
 - TACL 2024 的引用句。
+
+
+## 人工抽检
+
+`human_confirm.csv` 抽取 30 条（10 条 adoption、5 条 positive、5 条 negative、
+10 条 neutral），供人工确认。只需填写 `human_adoption` / `human_sentiment`，
+即可计算 AI 标注与人工判断的一致率。

@@ -83,8 +83,8 @@
 
 ### 4.1 标注集
 
-- 120 条 AI 复核标注；
-- adoption 正例 11 条；
+- 200 条 AI 复核标注；
+- adoption 正例 40 条；
 - positive 13 条、negative 3 条；
 - 类别：background、target_description、baseline、survey、adoption、comparison、
   reported_result、weak_evaluation、limitation、unrelated_citation。
@@ -123,7 +123,7 @@
 3. **最终 run 没有人工复核**：`formal-22` 只有 AI 复核，`human_confirmed=false`；
 4. **干净环境复现未做**；
 5. **强正面评价为 0**：只有 1 条弱评价，课程要求的“明确正面评价”没有实证；
-6. **adoption 正例只有 11 条**：无法训练稳定分类器。
+6. **标注仍以 AI 复核为主**：200 条中 adoption 正例 40 条，但需要人工抽检确认。
 
 ### P1（重要，但可延后）
 

@@ -144,7 +144,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `citation_evidence_labeled.jsonl` | 120 条 AI 复核标注：引用句、章节、机器判断、adoption/sentiment 标签、类别 |
+| `citation_evidence_labeled.jsonl` | 200 条 AI 复核标注：引用句、章节、机器判断、adoption/sentiment 标签、类别 |
 | `mined_body.json` | 从历史 PDF 挖出的 246 条候选引用句，供继续标注 |
 | `em_experiment.json` | EM 半监督实验结果 |
 | `README.md` | 标注口径、类别说明、当前规模 |
