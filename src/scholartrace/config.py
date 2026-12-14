@@ -50,6 +50,12 @@ class SelectionRules(_Model):
     # 全文调度上限：每篇代表作最多下载多少篇全文；全局至少保留多少文档。
     fulltext_per_paper_cap: int = Field(default=8, ge=1, le=50)
     min_documents: int = Field(default=12, ge=1, le=200)
+    # 候选引用抽样：cited=纯被引降序；mixed=相关性/高被引/近期/随机分层。
+    candidate_strategy: Literal["cited", "mixed"] = "cited"
+    candidate_relevance: int = Field(default=20, ge=0, le=100)
+    candidate_cited: int = Field(default=10, ge=0, le=100)
+    candidate_recent: int = Field(default=10, ge=0, le=100)
+    candidate_random: int = Field(default=5, ge=0, le=100)
 
 
 class BudgetConfig(_Model):

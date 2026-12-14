@@ -74,3 +74,36 @@ def test_slim_citing_work_handles_missing_fields() -> None:
     assert slim["title"] == ""
     assert slim["doi"] is None
     assert slim["authors"] == []
+
+
+def test_select_citation_works_mixed_quota_and_cited_default() -> None:
+    from scholartrace.research.citations import _select_citation_works
+
+    works = [
+        {
+            "id": f"W{i}",
+            "title": "Relational Graph Attention Network for Aspect-based Sentiment Analysis" if i == 0 else f"Paper {i}",
+            "cited_by_count": 100 - i,
+            "publication_year": 2024 if i == 1 else 2000 + (i % 20),
+        }
+        for i in range(30)
+    ]
+    cited = _select_citation_works(
+        works, limit=5, strategy="cited", relevance_quota=0, cited_quota=0, recent_quota=0, random_quota=0
+    )
+    assert [item["id"] for item in cited] == ["W0", "W1", "W2", "W3", "W4"]
+
+    mixed = _select_citation_works(
+        works,
+        limit=10,
+        strategy="mixed",
+        relevance_quota=2,
+        cited_quota=2,
+        recent_quota=2,
+        random_quota=2,
+        target_title="Relational Graph Attention Network for Aspect-based Sentiment Analysis",
+    )
+    ids = [item["id"] for item in mixed]
+    assert len(ids) == 10
+    assert "W0" in ids
+    assert "W1" in ids  # recent

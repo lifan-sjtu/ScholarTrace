@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from scholartrace.core.state import ResearchState
-from scholartrace.pipeline import _infer_stage
+from scholartrace.pipeline import _infer_stage, load_state
 from scholartrace.schemas import WorkflowStage
+from scholartrace.storage.artifacts import RunStore
 
 
 def test_infer_stage_returns_to_fulltext_when_only_one_document() -> None:
@@ -36,3 +37,17 @@ def test_infer_stage_returns_to_fulltext_when_only_one_document() -> None:
         }
     )
     assert _infer_stage(state) is WorkflowStage.FULLTEXT_ACQUISITION
+
+
+def test_load_state_preserves_previous_stop_reason(tmp_path) -> None:
+    store = RunStore(tmp_path, "run-x")
+    store.write_json("authors.json", [{"author_id": "openalex:A1", "name": "Rui Wang"}])
+    store.write_json(
+        "run_manifest.json",
+        {"run_id": "run-x", "created_at": "2026-12-14T00:00:00Z", "mode": "full", "stop_reason": "stagnation"},
+    )
+    state = load_state(store)
+    assert state is not None
+    assert state.previous_stop_reason == "stagnation"
+    assert state.finished is False
+    assert state.stop_reason is None

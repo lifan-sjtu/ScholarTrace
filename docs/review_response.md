@@ -78,21 +78,31 @@
 
 ### 2.7 历史运行恢复语义不清晰
 
-**判定：部分成立，暂未改。**
+**判定：成立，已修复关键语义。**
 
-- `load_state()` 会重置 `finished/stop_reason`，这是“续跑”语义；
-- 没有区分 pending/running/success/retryable_failed/terminal_failed；
-- 建议后续在 `Document`/`EvidenceGap` 上增加显式状态，而不是从产物反推；
-- 本次未改。
+- `RunManifest` 新增 `resumed_from`、`previous_stop_reason`；
+- `ResearchState` 新增 `previous_stop_reason`；
+- `load_state()` 从旧 manifest 读取上一次停止原因，不再静默丢失；
+- `resume` 会记录从哪个 run 恢复以及上次为什么停止；
+- 新增测试 `test_load_state_preserves_previous_stop_reason`。
+
+仍建议后续在 `Document`/`EvidenceGap` 上增加 pending/running/success/failed 状态，
+但续跑的“上一次停止原因”已经不再丢失。
 
 ## 3. 研究方向建议
 
 ### 3.1 候选引用排序
 
-**判定：建议合理，当前未实现。**
+**判定：建议合理，已实现分层抽样。**
 
-当前仍按被引次数降序抽样。建议的相关性/高被引/近期/高影响力作者/随机分层抽样，
-需要额外的作者影响力和相关性信号，且必须验证不引入偏差。暂未改。
+- 新增 `selection.candidate_strategy: cited|mixed`；
+- `mixed` 支持 `candidate_relevance` / `candidate_cited` / `candidate_recent` / `candidate_random` 配额；
+- 相关性用标题词重叠，高被引按 `cited_by_count`，近期按年份，随机固定种子；
+- 剩余名额按被引补齐；
+- `configs/wang_rui.yaml` 已切换为 `mixed`（20/10/10/5，剩余按被引补齐）；
+- 新增测试 `test_select_citation_works_mixed_quota_and_cited_default`。
+
+高影响力作者配额尚未实现，因为需要额外作者 h-index 查询；当前用相关性/高被引/近期/随机四层。
 
 ### 3.2 证据获取与定位
 

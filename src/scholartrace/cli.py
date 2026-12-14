@@ -250,6 +250,7 @@ def resume_run(args: argparse.Namespace) -> int:
     checkpoint = store.load_checkpoint()
     state = ResearchState.model_validate(checkpoint["state"])
     manifest_obj = RunManifest.model_validate(store.read_json("run_manifest.json"))
+    previous_stop_reason = manifest_obj.stop_reason
     if manifest_obj.status == "completed":
         context = build_context(config, store=store)
         try:
@@ -259,6 +260,9 @@ def resume_run(args: argparse.Namespace) -> int:
         print(f"[ScholarTrace] 运行 {args.run_id} 已完成（{manifest_obj.stop_reason or state.stop_reason or 'ok'}），已重新落盘报告")
         return 0
     state.finished = False
+    state.previous_stop_reason = previous_stop_reason
+    manifest_obj.previous_stop_reason = previous_stop_reason
+    manifest_obj.resumed_from = args.run_id
 
     budget = Budget(config.run.budget)
     if checkpoint.get("budget"):

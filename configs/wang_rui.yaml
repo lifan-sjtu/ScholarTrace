@@ -13,6 +13,12 @@ run:
     candidates_per_paper: 50
     fulltext_checks_per_paper: 15
     notable_h_index: 40
+    # 候选引用分层抽样：相关性 20、高被引 10、近期 10、随机 5，剩余按被引补齐。
+    candidate_strategy: mixed
+    candidate_relevance: 20
+    candidate_cited: 10
+    candidate_recent: 10
+    candidate_random: 5
     # TACL 2024 被引很高但开放全文获取率过低，正文证据长期为 0；
     # 按“可核查性”排除，自动选择下一篇高被引论文。
     exclude_paper_ids: [openalex:W4392616472]

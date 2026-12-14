@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import random
+import re
 from dataclasses import dataclass, field
 from math import ceil
 from typing import Any
@@ -67,6 +69,65 @@ class CitationBatch:
     notes: list[str] = field(default_factory=list)
 
 
+_STOPWORDS = {
+    "a", "an", "the", "of", "for", "with", "from", "into", "over", "under",
+    "between", "and", "or", "to", "in", "on", "via", "based", "using", "our",
+    "this", "that", "these", "those", "is", "are", "was", "were", "be", "been",
+}
+
+
+def _title_tokens(title: str) -> set[str]:
+    return {item for item in re.findall(r"[a-z0-9]{3,}", (title or "").lower()) if item not in _STOPWORDS}
+
+
+def _select_citation_works(
+    works: list[dict[str, Any]],
+    *,
+    limit: int,
+    strategy: str,
+    relevance_quota: int,
+    cited_quota: int,
+    recent_quota: int,
+    random_quota: int,
+    target_title: str = "",
+) -> list[dict[str, Any]]:
+    """按策略选择候选引用；mixed 会先取相关性，再取高被引/近期/随机。"""
+
+    if strategy != "mixed":
+        return works[:limit]
+    target_tokens = _title_tokens(target_title)
+    used: set[str] = set()
+    selected: list[dict[str, Any]] = []
+
+    def take(items: list[dict[str, Any]], quota: int) -> None:
+        start_count = len(selected)
+        for item in items:
+            key = str(item.get("id") or item.get("paper_id") or id(item))
+            if key in used or len(selected) >= limit:
+                continue
+            used.add(key)
+            selected.append(item)
+            if len(selected) - start_count >= quota:
+                break
+
+    # 相关性：标题词重叠
+    def relevance(item: dict[str, Any]) -> int:
+        return len(_title_tokens(str(item.get("title") or "")) & target_tokens)
+
+    remaining = [item for item in works if str(item.get("id") or id(item)) not in used]
+    take(sorted(remaining, key=relevance, reverse=True), relevance_quota)
+    remaining = [item for item in works if str(item.get("id") or id(item)) not in used]
+    take(sorted(remaining, key=lambda x: x.get("cited_by_count") or 0, reverse=True), cited_quota)
+    remaining = [item for item in works if str(item.get("id") or id(item)) not in used]
+    take(sorted(remaining, key=lambda x: x.get("publication_year") or 0, reverse=True), recent_quota)
+    remaining = [item for item in works if str(item.get("id") or id(item)) not in used]
+    random.Random(42).shuffle(remaining)
+    take(remaining, random_quota)
+    remaining = [item for item in works if str(item.get("id") or id(item)) not in used]
+    take(sorted(remaining, key=lambda x: x.get("cited_by_count") or 0, reverse=True), limit)
+    return selected[:limit]
+
+
 def collect_candidate_citations(
     papers: list[Paper],
     *,
@@ -77,8 +138,6 @@ def collect_candidate_citations(
     limit = per_paper_limit or config.run.selection.candidates_per_paper
     start_year = config.run.time_range.start_year
     end_year = config.run.time_range.end_year
-    per_page = min(100, max(limit, 1))
-    max_pages = max(1, ceil(limit / per_page))
 
     batch = CitationBatch()
     seen: set[tuple[str, str]] = set()
@@ -89,12 +148,23 @@ def collect_candidate_citations(
             batch.notes.append(f"{paper.paper_id} 没有 OpenAlex ID，跳过引用检索")
             continue
 
+        fetch_limit = limit * 3 if config.run.selection.candidate_strategy == "mixed" else limit
         works = openalex.list_citing_works(
             openalex_ids[0],
             from_year=start_year,
             to_year=end_year,
-            per_page=per_page,
-            max_pages=max_pages,
+            per_page=min(100, max(fetch_limit, 1)),
+            max_pages=max(1, ceil(fetch_limit / min(100, max(fetch_limit, 1)))),
+        )
+        works = _select_citation_works(
+            works,
+            limit=limit,
+            strategy=config.run.selection.candidate_strategy,
+            relevance_quota=config.run.selection.candidate_relevance,
+            cited_quota=config.run.selection.candidate_cited,
+            recent_quota=config.run.selection.candidate_recent,
+            random_quota=config.run.selection.candidate_random,
+            target_title=paper.title,
         )
         picked = 0
         for work in works[:limit]:

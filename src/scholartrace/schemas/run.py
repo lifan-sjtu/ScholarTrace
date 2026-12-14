@@ -17,6 +17,9 @@ class RunManifest(SchemaBase):
     git_commit: str | None = None
     status: Literal["running", "completed", "failed"] = "running"
     stop_reason: str | None = None
+    # 续跑语义：记录从哪个 run 恢复，以及上一次为什么停止。
+    resumed_from: str | None = None
+    previous_stop_reason: str | None = None
 
 
 class CoverageSummary(SchemaBase):

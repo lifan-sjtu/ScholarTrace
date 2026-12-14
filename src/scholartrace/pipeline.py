@@ -63,6 +63,12 @@ def load_state(store: RunStore) -> ResearchState | None:
     state = ResearchState.model_validate(payload)
     state.stage = _infer_stage(state)
     state.decisions = [Decision.model_validate(item) for item in _read_jsonl(store, "decision_log.jsonl")]
+    if store.exists("run_manifest.json"):
+        try:
+            manifest = store.read_json("run_manifest.json") or {}
+            state.previous_stop_reason = manifest.get("stop_reason")
+        except (OSError, ValueError):
+            state.previous_stop_reason = None
     state.finished = False
     state.stop_reason = None
     return state
@@ -82,8 +88,6 @@ def _infer_stage(state: ResearchState) -> WorkflowStage:
     if len(state.documents) < min(8, max(1, len(state.candidate_citations))):
         return WorkflowStage.FULLTEXT_ACQUISITION
     # 有待定位组合或未解决缺口时，说明引用分析尚未完成。
-    if state.pending_pairs() or any(gap.status.value == "open" for gap in state.gaps):
-        return WorkflowStage.CITATION_ANALYSIS
     return WorkflowStage.CITATION_ANALYSIS
 
 

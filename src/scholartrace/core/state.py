@@ -42,6 +42,8 @@ class ResearchState(BaseModel):
     decisions: list[Decision] = Field(default_factory=list)
     finished: bool = False
     stop_reason: str | None = None
+    # 续跑时保留上一次停止原因，避免“静默重置”。
+    previous_stop_reason: str | None = None
 
     def open_gaps(self) -> list[EvidenceGap]:
         return [gap for gap in self.gaps if gap.status == GapStatus.OPEN]
