@@ -99,13 +99,56 @@ def test_claim_problems_detects_missing_evidence() -> None:
 
 
 def test_ensure_claims_keeps_model_claims() -> None:
-    existing = Claim(claim_id="claim-0001", text="模型给出的结论", evidence_ids=["ev-0001"])
+    existing = Claim(
+        claim_id="claim-0001",
+        text="模型给出的结论",
+        evidence_ids=["ev-0001"],
+        source="model",
+    )
     state = _state(claims=[existing])
     ensure_claims(state)
-    assert state.claims == [existing]
+    assert any(item.text == "模型给出的结论" for item in state.claims)
+    assert all(item.claim_id != "claim-0001" or item.text != "模型给出的结论" for item in state.claims[:1])
 
 
 def test_ensure_claims_fills_when_empty() -> None:
     state = _state()
     ensure_claims(state, {"openalex:W2": "A Citing Paper"})
     assert state.claims and state.claims[0].claim_id == "claim-0001"
+
+
+def test_claim_problems_rejects_unverified_and_unsupported() -> None:
+    from scholartrace.research.synthesis import claim_problems
+    from scholartrace.schemas import Claim, Evidence, VerificationStatus
+
+    evidence = [
+        Evidence(
+            evidence_id="ev-0001",
+            citation_id="cit-0001",
+            quote="background",
+            page=1,
+            verification_status=VerificationStatus.VERIFIED,
+            included=False,
+        ),
+        Evidence(
+            evidence_id="ev-0002",
+            citation_id="cit-0002",
+            quote="insufficient",
+            verification_status=VerificationStatus.INSUFFICIENT,
+        ),
+    ]
+    problems = claim_problems(
+        [
+            Claim(claim_id="claim-0001", text="未核验", evidence_ids=["ev-0002"]),
+            Claim(claim_id="claim-0002", text="没有纳入证据", evidence_ids=["ev-0001"]),
+            Claim(
+                claim_id="claim-0003",
+                text="没有证据却 verified",
+                verification_status=VerificationStatus.VERIFIED,
+            ),
+        ],
+        evidence,
+    )
+    assert any("未核验" in item for item in problems)
+    assert any("未纳入" in item for item in problems)
+    assert any("没有证据编号" in item for item in problems)

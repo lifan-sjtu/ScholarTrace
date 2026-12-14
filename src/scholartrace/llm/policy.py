@@ -159,12 +159,14 @@ class HeuristicPolicy:
                 return _d("find_open_version", args, f"按代表作均衡获取候选引用全文（{len(batch)} 篇）")
 
         # 5) 定位引用（每篇代表作最多核查 fulltext_checks_per_paper 条引用）
-        per_cited: dict[str, int] = {}
+        # 核查预算按“代表作 × 引用论文”去重，不能按 evidence 条数消耗：
+        # 同一篇引用论文产生 3 条证据，只应消耗 1 次论文核查预算。
+        cite_by_id = {cite["citation_id"]: cite for cite in citations}
+        per_cited_papers: dict[str, set[str]] = {}
         for item in evidence:
-            for cite in citations:
-                if cite["citation_id"] == item.get("citation_id"):
-                    per_cited[cite["cited_paper_id"]] = per_cited.get(cite["cited_paper_id"], 0) + 1
-                    break
+            cite = cite_by_id.get(item.get("citation_id"))
+            if cite is not None:
+                per_cited_papers.setdefault(cite["cited_paper_id"], set()).add(cite["citing_paper_id"])
         cap = self.config.run.selection.fulltext_checks_per_paper
         if "classify_citation" in names and last_action != "match_reference":
             for item in evidence:
@@ -218,9 +220,16 @@ class HeuristicPolicy:
                         continue
                     if f"{doc['document_id']}|{cite['cited_paper_id']}" in exhausted_pairs:
                         continue
-                    if per_cited.get(cite["cited_paper_id"], 0) >= cap:
+                    if len(per_cited_papers.get(cite["cited_paper_id"], set())) >= cap:
                         continue
-                    pairs.append((per_cited.get(cite["cited_paper_id"], 0), doc_index * 1000 + cite_index, doc, cite))
+                    pairs.append(
+                        (
+                            len(per_cited_papers.get(cite["cited_paper_id"], set())),
+                            doc_index * 1000 + cite_index,
+                            doc,
+                            cite,
+                        )
+                    )
             if pairs:
                 # 优先处理“已有证据最少”的代表作，保证三篇都被分析到
                 _, _, doc, cite = min(pairs, key=lambda item: (item[0], item[1]))

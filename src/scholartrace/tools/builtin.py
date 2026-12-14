@@ -1539,6 +1539,7 @@ class AddClaimTool(_Tool):
             text=text,
             evidence_ids=evidence_ids,
             verification_status=status,
+            source="model",
         )
         return ToolResult(
             tool=self.spec.name, ok=True, data={"claims": [claim.model_dump(mode="json")]}

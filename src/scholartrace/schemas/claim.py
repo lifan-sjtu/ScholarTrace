@@ -11,3 +11,5 @@ class Claim(SchemaBase):
     text: NonEmptyStr
     evidence_ids: list[str] = Field(default_factory=list)
     verification_status: VerificationStatus = VerificationStatus.NOT_CHECKED
+    # auto=确定性统计生成；model=Agent add_claim；human=人工复核录入
+    source: str = "auto"

@@ -136,7 +136,26 @@ class Controller:
             return False
         if state.stage not in _STAGE_ORDER:
             return False
-        following = _STAGE_ORDER[_STAGE_ORDER.index(state.stage) + 1].value
+        index = _STAGE_ORDER.index(state.stage)
+        if index + 1 >= len(_STAGE_ORDER):
+            # 终末阶段没有“下一阶段”，不能越界；记录真实停止原因并结束。
+            state.finished = True
+            state.stop_reason = f"budget_exhausted_in_terminal_stage:{current}"
+            decision = Decision(
+                decision_id=f"d{step:04d}",
+                step=step,
+                stage=state.stage,
+                action="budget_exhausted",
+                arguments={"stage": current, "used": used, "limit": limit},
+                reason=f"阶段 {current} 已用 {used} 步（上限 {limit}），且已是终末阶段，停止运行",
+                budget_before=self.budget.snapshot(),
+                budget_after=self.budget.snapshot(),
+            )
+            state.decisions.append(decision)
+            if self.store is not None:
+                self.store.append_jsonl("decision_log.jsonl", decision)
+            return False
+        following = _STAGE_ORDER[index + 1].value
         return self._advance_stage(
             state,
             step,

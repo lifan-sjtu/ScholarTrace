@@ -169,7 +169,7 @@ def main() -> int:
     result = {
         "n": len(rows),
         "positive": int(y_pos.sum()),
-        "adoption": int(y_adopt.sum()),
+        "adoption_count": int(y_adopt.sum()),
         "sentiment_positive_vs_rest": cv(X, y_pos),
         "adoption": cv(X, y_adopt),
         "attention_target_to_eval": {

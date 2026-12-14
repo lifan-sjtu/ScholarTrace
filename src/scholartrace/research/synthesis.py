@@ -196,20 +196,49 @@ def build_claims(
 
 
 def claim_problems(claims: list[Claim], evidence: list[Evidence]) -> list[str]:
-    """校验结论引用的证据编号是否都存在；返回人类可读的问题列表。"""
+    """校验结论引用的证据是否存在、是否已核验、是否真正支持结论。
 
-    known = {item.evidence_id for item in evidence}
+    规则：
+    - 引用不存在的 evidence_id：错误；
+    - 引用未核验证据：错误；
+    - 有证据编号但没有任何一条被纳入：提示“证据不足”；
+    - 结论标记 verified 却没有证据编号：错误。
+    语义层面的“比较被误判为采用”仍需人工复核，这里只做结构化拦截。
+    """
+
+    by_id = {item.evidence_id: item for item in evidence}
     problems: list[str] = []
     for claim in claims:
-        missing = [evidence_id for evidence_id in claim.evidence_ids if evidence_id not in known]
+        missing = [evidence_id for evidence_id in claim.evidence_ids if evidence_id not in by_id]
         if missing:
             problems.append(f"{claim.claim_id} 引用了不存在的证据：{', '.join(missing)}")
+            continue
+        unverified = [
+            evidence_id
+            for evidence_id in claim.evidence_ids
+            if by_id[evidence_id].verification_status is not VerificationStatus.VERIFIED
+        ]
+        if unverified:
+            problems.append(f"{claim.claim_id} 引用了未核验证据：{', '.join(unverified)}")
+        if claim.evidence_ids and not any(by_id[item].included for item in claim.evidence_ids):
+            problems.append(f"{claim.claim_id} 的证据均未纳入正向结论，结论缺乏有效支持")
+        if claim.verification_status is VerificationStatus.VERIFIED and not claim.evidence_ids:
+            problems.append(f"{claim.claim_id} 标记为 verified 但没有证据编号")
     return problems
 
 
 def ensure_claims(state: ResearchState, citing_titles: dict[str, str] | None = None) -> list[Claim]:
-    """没有结论时补一份确定性结论；已有结论（如模型 add_claim）则保持不动。"""
+    """按最新证据重建自动统计结论，保留模型/人工添加的结论。
 
-    if not state.claims and state.evidence:
-        state.claims = build_claims(state, citing_titles)
+    续跑或重新分类后，自动结论（运行规模、每篇代表作汇总、纳入证据逐句、
+    身份核验）必须与最新证据一致；`source != auto` 的结论原样保留并重新编号。
+    """
+
+    if not state.evidence:
+        return state.claims
+    preserved = [item for item in state.claims if getattr(item, "source", "auto") != "auto"]
+    auto = build_claims(state, citing_titles)
+    for index, item in enumerate(preserved, start=len(auto) + 1):
+        item.claim_id = f"claim-{index:04d}"
+    state.claims = auto + preserved
     return state.claims

@@ -43,3 +43,12 @@ def test_stage_budget_noop_below_limit() -> None:
     assert controller._enforce_stage_budget(state, 0) is False
     assert state.stage == WorkflowStage.CITATION_ANALYSIS
     assert state.decisions == []
+
+
+def test_terminal_stage_budget_does_not_index_error() -> None:
+    controller = _controller(_config({"reporting": 2}))
+    state = ResearchState.model_validate({"run_id": "t-terminal", "stage": WorkflowStage.REPORTING.value})
+    controller._stage_used["reporting"] = 2
+    assert controller._enforce_stage_budget(state, 9) is False
+    assert state.finished is True
+    assert state.stop_reason is not None and "terminal_stage" in state.stop_reason

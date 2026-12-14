@@ -293,3 +293,27 @@ def test_low_yield_paper_triggers_reselection() -> None:
     assert decision["action"] == "select_papers"
     assert decision["arguments"]["limit"] == 1
     assert set(decision["arguments"]["exclude_paper_ids"]) == {"openalex:W1", "openalex:W2", "openalex:W3"}
+
+
+def test_fulltext_budget_counts_papers_not_evidence_rows() -> None:
+    policy = HeuristicPolicy(_config())
+    actions = [{"name": "locate_citation"}, {"name": "finish"}]
+    evidence = [
+        {"evidence_id": f"ev-{i:04d}", "citation_id": "cit-0001", "reason": "已分类"}
+        for i in range(3)
+    ]
+    context = _context(
+        papers=[{"paper_id": "openalex:W1", "title": "Paper 1", "document_count": 2, "evidence_count": 3}],
+        documents=[
+            {"document_id": "doc-0001", "paper_id": "openalex:C1", "parse_status": "parsed"},
+            {"document_id": "doc-0002", "paper_id": "openalex:C2", "parse_status": "parsed"},
+        ],
+        citations=[
+            {"citation_id": "cit-0001", "cited_paper_id": "openalex:W1", "citing_paper_id": "openalex:C1", "reference_marker": None},
+            {"citation_id": "cit-0002", "cited_paper_id": "openalex:W1", "citing_paper_id": "openalex:C2", "reference_marker": None},
+        ],
+        evidence=evidence,
+    )
+    decision = policy.decide(context, actions)
+    assert decision["action"] == "locate_citation"
+    assert decision["arguments"]["document_id"] == "doc-0002"

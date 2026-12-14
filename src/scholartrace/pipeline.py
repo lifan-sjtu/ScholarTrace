@@ -77,6 +77,10 @@ def _infer_stage(state: ResearchState) -> WorkflowStage:
         return WorkflowStage.CITATION_DISCOVERY
     if not state.documents:
         return WorkflowStage.FULLTEXT_ACQUISITION
+    # 只有少量全文时仍应回到全文获取阶段，不能直接进入引用分析；
+    # 否则续跑会跳过剩余下载任务。
+    if len(state.documents) < min(8, max(1, len(state.candidate_citations))):
+        return WorkflowStage.FULLTEXT_ACQUISITION
     return WorkflowStage.CITATION_ANALYSIS
 
 
