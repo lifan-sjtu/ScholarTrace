@@ -145,8 +145,11 @@ class HeuristicPolicy:
                         "先分类已有证据，再继续下载/定位",
                     )
         # 4b) 全文（限制总文档数，按代表作轮询分配，避免第一篇吃光预算）
-        per_paper_cap = min(8, self.config.run.selection.fulltext_checks_per_paper)
-        total_cap = max(12, per_paper_cap * len(papers))
+        per_paper_cap = min(
+            self.config.run.selection.fulltext_per_paper_cap,
+            self.config.run.selection.fulltext_checks_per_paper,
+        )
+        total_cap = max(self.config.run.selection.min_documents, per_paper_cap * len(papers))
         if (
             "find_open_version" in names
             and papers
@@ -323,7 +326,10 @@ class HeuristicPolicy:
         batch: list[str] = []
         while len(batch) < limit:
             options: list[tuple[int, str, str]] = []
-            per_paper_cap = min(8, self.config.run.selection.fulltext_checks_per_paper)
+            per_paper_cap = min(
+                self.config.run.selection.fulltext_per_paper_cap,
+                self.config.run.selection.fulltext_checks_per_paper,
+            )
             low_yield = {
                 str(item.get("paper_id"))
                 for item in (papers or [])

@@ -45,3 +45,19 @@ def test_config_digest_stable() -> None:
     digest = config_digest("configs/default.yaml")
     assert digest == config_digest("configs/default.yaml")
     assert len(digest) == 64
+
+
+def test_fulltext_budget_bounds() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from scholartrace.config import SelectionRules
+
+    assert SelectionRules(fulltext_per_paper_cap=1, min_documents=1).fulltext_per_paper_cap == 1
+    assert SelectionRules(fulltext_per_paper_cap=50, min_documents=200).min_documents == 200
+    with pytest.raises(ValidationError):
+        SelectionRules(fulltext_per_paper_cap=0)
+    with pytest.raises(ValidationError):
+        SelectionRules(fulltext_per_paper_cap=51)
+    with pytest.raises(ValidationError):
+        SelectionRules(min_documents=0)

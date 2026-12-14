@@ -81,6 +81,9 @@ def _infer_stage(state: ResearchState) -> WorkflowStage:
     # 否则续跑会跳过剩余下载任务。
     if len(state.documents) < min(8, max(1, len(state.candidate_citations))):
         return WorkflowStage.FULLTEXT_ACQUISITION
+    # 有待定位组合或未解决缺口时，说明引用分析尚未完成。
+    if state.pending_pairs() or any(gap.status.value == "open" for gap in state.gaps):
+        return WorkflowStage.CITATION_ANALYSIS
     return WorkflowStage.CITATION_ANALYSIS
 
 
