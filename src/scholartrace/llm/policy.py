@@ -263,9 +263,24 @@ class HeuristicPolicy:
         }
         cited_with_evidence.discard(None)
         need_more_papers = len(cited_with_evidence) < min(2, len(papers))
-        if (len(documents) < 8 or len(evidence) < 8 or need_more_papers) and not context.get(
-            "pending_pairs"
-        ):
+        selection = self.config.run.selection
+        citing_to_cited = {cite["citing_paper_id"]: cite["cited_paper_id"] for cite in citations}
+        docs_per_paper: dict[str, int] = {}
+        for doc in documents:
+            cited = citing_to_cited.get(doc.get("paper_id"))
+            if cited:
+                docs_per_paper[cited] = docs_per_paper.get(cited, 0) + 1
+        every_paper_covered = all(
+            docs_per_paper.get(paper.get("paper_id"), 0) >= selection.min_documents_per_paper
+            for paper in papers
+        )
+        short = (
+            len(documents) < selection.min_documents
+            or len(evidence) < 8
+            or need_more_papers
+            or not every_paper_covered
+        )
+        if short and not context.get("pending_pairs"):
             if "find_open_version" in names:
                 batch = self._pick_fulltext_batch(citations, documents, papers=papers, limit=3)
                 if batch:
@@ -273,8 +288,9 @@ class HeuristicPolicy:
                     return _d(
                         "find_open_version",
                         args,
-                        f"覆盖率不足（文档 {len(documents)}/8，证据 {len(evidence)}/8，"
-                        f"有证据的代表作 {len(cited_with_evidence)}/{len(papers)}），继续获取全文",
+                        f"覆盖率不足（文档 {len(documents)}/{selection.min_documents}，证据 {len(evidence)}/8，"
+                        f"有证据的代表作 {len(cited_with_evidence)}/{len(papers)}，"
+                        f"每篇代表作至少 {selection.min_documents_per_paper} 篇全文），继续获取全文",
                     )
 
         # 收尾前必须把证据中出现的高影响力作者核验完，不能带着未核验身份结束

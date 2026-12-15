@@ -283,11 +283,55 @@ class Controller:
             return None
         if not isinstance(recommendation, dict):
             return None
+        if recommendation.get("action") == ActionName.FINISH.value and self._finish_blocked(state):
+            # 策略建议结束但覆盖不足：改成“继续补全文/处理待定位组合”，避免模型被建议带偏。
+            fallback = self._continue_recommendation(state)
+            if fallback is not None:
+                return fallback
         return {
             "action": recommendation.get("action"),
             "arguments": recommendation.get("arguments") or {},
             "reason": recommendation.get("reason") or "",
         }
+
+    def _continue_recommendation(self, state: ResearchState) -> dict[str, Any] | None:
+        pending = state.pending_pairs()
+        if pending:
+            first = pending[0]
+            cite = next(
+                (item for item in state.candidate_citations if item.citing_paper_id == first.get("paper_id")),
+                None,
+            )
+            if cite is not None and cite.reference_marker:
+                return {
+                    "action": "match_reference",
+                    "arguments": {
+                        "document_id": first.get("document_id"),
+                        "reference_marker": cite.reference_marker,
+                    },
+                    "reason": "覆盖不足：先用参考文献编号定位待处理组合",
+                }
+            return {
+                "action": "locate_citation",
+                "arguments": {"document_id": first.get("document_id"), "paper_id": first.get("paper_id")},
+                "reason": "覆盖不足：先定位待处理组合的引用句",
+            }
+        try:
+            batch = self._policy._pick_fulltext_batch(  # noqa: SLF001 - 复用同一套批次选择逻辑
+                [item.model_dump(mode="json") for item in state.candidate_citations],
+                [item.model_dump(mode="json") for item in state.documents],
+                papers=[paper.model_dump(mode="json") for paper in state.representative_papers],
+                limit=3,
+            )
+        except Exception:  # noqa: BLE001 - 建议失败不影响主循环
+            batch = []
+        if batch:
+            return {
+                "action": "find_open_version",
+                "arguments": {"paper_ids": batch} if len(batch) > 1 else {"paper_id": batch[0]},
+                "reason": "覆盖不足：继续获取候选引用的开放全文",
+            }
+        return None
 
     def _context(self, state: ResearchState, actions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """给模型/策略看到的精简状态：集合计数 + 有限摘要 + 最近一次观察。"""
@@ -545,31 +589,62 @@ class Controller:
     def _finish_blocked(self, state: ResearchState) -> bool:
         """引用分析阶段覆盖不足时，不允许模型提前 finish。
 
-        满足其一才可结束：
-        1. 至少 2 篇代表作（不足 2 篇按实际篇数）有正文证据；
-        2. 每篇代表作都已获取 ≥5 篇全文，且没有待处理引用组合。
-        否则把“继续下载/定位”的提示返回给模型。
+        允许结束的条件（满足其一）：
+        1. 文档总数 ≥ ``selection.min_documents``，每篇代表作的全文 ≥
+           ``selection.min_documents_per_paper``，且至少 2 篇代表作有正文证据；
+        2. 候选引用已经“尝试完”：没有待处理组合，且每个还没有全文的引用论文
+           要么已标记“全文不可得”，要么其代表作已达到全文调度上限。
+        否则把“继续下载/定位”的提示返回给模型，避免只分析几篇就结束。
         """
 
-        if state.stage is not WorkflowStage.CITATION_ANALYSIS:
+        if state.stage in {WorkflowStage.AUTHOR_DISAMBIGUATION, WorkflowStage.REPRESENTATIVE_SELECTION}:
+            # 还没收集候选引用，允许因为“找不到作者/代表作”提前结束。
             return False
-        cited = {
-            cite.cited_paper_id
-            for cite in state.candidate_citations
-            if any(item.citation_id == cite.citation_id for item in state.evidence)
-        }
-        if len(cited) >= min(2, len(state.representative_papers)):
-            return False
+        selection = self.config.run.selection
         citing_to_cited = {cite.citing_paper_id: cite.cited_paper_id for cite in state.candidate_citations}
         docs_per_paper: dict[str, int] = {}
+        doc_papers: set[str] = set()
         for document in state.documents:
+            doc_papers.add(document.paper_id)
             cited_id = citing_to_cited.get(document.paper_id)
             if cited_id:
                 docs_per_paper[cited_id] = docs_per_paper.get(cited_id, 0) + 1
+        cited_with_evidence = {
+            citing_to_cited.get(cite.citing_paper_id)
+            for cite in state.candidate_citations
+            if any(item.citation_id == cite.citation_id for item in state.evidence)
+        }
+        cited_with_evidence.discard(None)
+        enough_papers = len(cited_with_evidence) >= min(2, len(state.representative_papers))
         every_paper_covered = all(
-            docs_per_paper.get(paper.paper_id, 0) >= 5 for paper in state.representative_papers
+            docs_per_paper.get(paper.paper_id, 0) >= selection.min_documents_per_paper
+            for paper in state.representative_papers
         )
-        return not (every_paper_covered and not state.pending_pairs())
+        enough = (
+            len(state.documents) >= selection.min_documents and every_paper_covered and enough_papers
+        )
+        per_paper_cap = min(selection.fulltext_per_paper_cap, selection.fulltext_checks_per_paper)
+        exhausted_citing = {
+            gap.target_id
+            for gap in state.gaps
+            if gap.type == GapType.FULLTEXT_UNAVAILABLE and gap.status == GapStatus.EXHAUSTED and gap.target_id
+        }
+        # 与规则规划器的“低产出代表作”口径一致：连续 5 篇全文仍 0 证据，不再为它下载。
+        low_yield = {
+            paper.paper_id
+            for paper in state.representative_papers
+            if paper.paper_id not in cited_with_evidence and docs_per_paper.get(paper.paper_id, 0) >= 5
+        }
+        unattempted = [
+            cite
+            for cite in state.candidate_citations
+            if cite.citing_paper_id not in doc_papers
+            and cite.citing_paper_id not in exhausted_citing
+            and cite.cited_paper_id not in low_yield
+            and docs_per_paper.get(cite.cited_paper_id, 0) < per_paper_cap
+        ]
+        exhausted = not unattempted and not state.pending_pairs()
+        return not (enough or exhausted)
 
     def _apply(self, state: ResearchState, decision: Decision, result: ToolResult) -> bool:
         """把工具观察合并进状态；返回是否产生集合增长/阶段变化。"""
@@ -582,8 +657,11 @@ class Controller:
                 "data": {
                     "no_op": True,
                     "message": (
-                        "覆盖不足，暂不能结束：请继续 find_open_version 获取全文，"
+                        "覆盖不足，暂不能结束：请继续 find_open_version 获取全文"
+                        f"（目标：全文 ≥{self.config.run.selection.min_documents} 篇，"
+                        f"每篇代表作 ≥{self.config.run.selection.min_documents_per_paper} 篇），"
                         "或 locate_citation 处理 pending_pairs；至少 2 篇代表作需要有正文证据。"
+                        "只有候选引用都尝试完（全文不可得/达到上限）才会允许结束。"
                     ),
                 },
             }

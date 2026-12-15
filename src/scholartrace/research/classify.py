@@ -36,6 +36,7 @@ __all__ = [
     "citation_reference_count",
     "classify_quote",
     "positive_evaluation",
+    "positive_evaluation_detail",
     "positive_supported",
 ]
 
@@ -451,6 +452,47 @@ def _inside_citation(text: str, position: int) -> bool:
 
     window = text[max(0, position - 80) : position]
     return window.count("(") > window.count(")") or window.count("[") > window.count("]")
+
+
+_CONTRAST_AFTER_CUE = re.compile(
+    r"\b(?:but|however|yet|while|whereas|except|does\s+not|do\s+not|fails?\s+to|unable\s+to)\b",
+    re.IGNORECASE,
+)
+
+
+def positive_evaluation_detail(quote: str, target_title: str = "") -> tuple[bool, str, str, str]:
+    """同 :func:`positive_evaluation`，但额外返回“被拦截原因”。
+
+    返回 ``(是否正面, 评价类型, 命中词, 拦截原因)``。拦截原因用于区分两种情况：
+
+    - 找到评价词、但被否定/比较对象/转折/整组列举等证据拦下 → ``blocked`` 非空，
+      说明“这句的正面评价不指向代表作”，可以把模型的 positive 降级；
+    - 根本没找到评价词 → ``blocked`` 为空，只是规则词表没覆盖，
+      **不能据此否定模型的判断**（例如 “RGAT gives consistently higher accuracy”）。
+    """
+
+    positive, kind, cue = positive_evaluation(quote, target_title)
+    if positive:
+        return True, kind, cue, ""
+    text = quote.lower()
+    # 只有“确实出现评价词、且落在代表作线索附近”时才谈得上拦截。
+    for match in _EVAL_CUE_RE.finditer(text):
+        window = text[max(0, match.start() - 120) : match.end() + 80]
+        if not _TARGET_CUE.search(window) and not (
+            target_title
+            and any(
+                re.search(rf"\b{re.escape(word)}\b", window)
+                for word in re.findall(r"[a-z][a-z-]{3,}", target_title.lower())
+                if word not in _TITLE_STOP
+            )
+        ):
+            continue
+        if _CONTRAST_AFTER_CUE.search(text[match.end() : match.end() + 80]):
+            return False, "", match.group(0), "contrast_after_cue"
+        if _EVAL_NEGATION.search(text[max(0, match.start() - 60) : match.start()]):
+            return False, "", match.group(0), "negated"
+        return False, "", match.group(0), "misattributed"
+    return False, "", "", ""
 
 
 def positive_evaluation(quote: str, target_title: str = "") -> tuple[bool, str, str]:

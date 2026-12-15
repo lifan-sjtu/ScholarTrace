@@ -12,6 +12,9 @@ run:
     representative_papers: 3
     candidates_per_paper: 50
     fulltext_checks_per_paper: 15
+    # 每篇代表作至少要有 3 篇引用论文全文、全局至少 20 篇，才允许提前结束引用分析
+    min_documents: 20
+    min_documents_per_paper: 3
     notable_h_index: 40
     # 候选引用分层抽样：相关性 20、高被引 10、近期 10、随机 5，剩余按被引补齐。
     candidate_strategy: mixed
@@ -23,14 +26,14 @@ run:
     # 按“可核查性”排除，自动选择下一篇高被引论文。
     exclude_paper_ids: [openalex:W4392616472]
   budget:
-    max_steps: 220
-    max_llm_calls: 400
-    max_search_calls: 500
+    max_steps: 320
+    max_llm_calls: 600
+    max_search_calls: 700
     max_retries: 3
   # 分阶段步数上限：超限后自动推进到下一阶段，避免单一阶段吃光预算
   stage_limits:
-    fulltext_acquisition: 45
-    citation_analysis: 110
+    fulltext_acquisition: 90
+    citation_analysis: 160
     scholar_verification: 15
 
 target:

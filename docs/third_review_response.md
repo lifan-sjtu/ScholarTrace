@@ -111,6 +111,18 @@ agent:
 
 **为什么不立刻按这些错误调守卫**：这些样本已经看过结果，再调规则并报告同一测试集就不再是独立结果。守卫的修正（放宽简称线索、`positive_upgrade` 前检查转折/否定）列入下一轮，并需在新建的、带全文的测试集上验证。
 
+## 5.1 守卫修正（根据 §5 的错误分析，2026-12-15 下午）
+
+§5 的结论是守卫在 LLM 输出上“降级过头 + 误升级”。修正原则：**守卫只在有证据表明正面评价不指向代表作时改写模型判断**，规则词表没找到评价词不等于模型错了。
+
+- `positive_evaluation_detail` 新增“拦截原因”：`contrast_after_cue`（评价词后有 but/however/does not）、`negated`（被否定）、`misattributed`（比较对象 / 整组列举 / 代表作被超越）。
+- `apply_guards`：
+  - 模型判 positive 且**被拦截** → 降为 neutral，理由写明拦截原因；
+  - 模型判 positive 但规则没有评价词 → **保留 positive**，标记 `positive_model_only`，不单独作为“强正面”纳入；
+  - 规则升级只针对模型给 neutral/unknown 的情况，模型给 negative/mixed 时不再升级（修掉 t029 那种把批评改成正面）。
+- 在同一 46 条测试集上重跑（`outputs/ablation/classify-2/`）：C3 sentiment acc 从 0.696 回到 **0.783（与 C2 持平）**，macro-F1 0.644；仍被降级的 2 条（t016 整组方法评价、t027 “our DR-BERT outperforms RGAT-BERT”）按标注都该是 neutral/negative。
+- 注意：这次修正是在看过该测试集错误之后做的，**这 46 条不再是独立验证集**；修正是否泛化要在新建的测试集上确认。
+
 ## 6. S1 系统级消融（规则规划 + 完整分类器）
 
 命令：`python -m scholartrace.cli research --config configs/wang_rui.yaml --policy rule --run-id s1-25`
@@ -186,6 +198,24 @@ formal-23 的 40 条决策全部是 `decision_source=llm`；s1-25 的 44 条全�
 | 正面评价误判（误升级） | t029 | “SG-Net … improve the performance, but it does not show the potential…”被 `improve` 升级为 positive，模型原判 mixed 更接近标注 | C3 对 C2 |
 | 上下文不足 | t032 / t042 | “In the Dual RGAT module, we take the node…”单句无代表作名；有上下文时模型能识别为 adoption | C2 对 C4 |
 | 全文获取失败 | 多数候选 | 本次 S0/S1 候选 100+，只拿到 13 篇全文（覆盖率 6.5%） | s1-25 |
+
+## 6.4 引用论文太少：提高结束门槛
+
+formal-23 只有 10 篇全文 / 6 条证据就停止，原因不是下载失败，而是控制器允许结束的条件太松：
+只要 ≥2 篇代表作各有 1 条证据就可以 `finish`。改动：
+
+- 新增 `selection.min_documents_per_paper`（默认 3）：每篇代表作至少 3 篇引用论文全文；
+- 结束条件改为“文档总数 ≥ `min_documents` 且每篇代表作 ≥ `min_documents_per_paper` 且 ≥2 篇代表作有证据”，
+  **或** 候选引用已尝试完（没有待处理组合，且未下载的引用论文都已标记“全文不可得”、或代表作已到调度上限/判定低产出）。
+  后一条保证不会因为没得下载而死循环。
+- 规则规划器的“覆盖率不足继续下载”阈值同样改为读配置，不再写死 8。
+- `configs/wang_rui.yaml`：`min_documents` 12→20，`fulltext_per_paper_cap` 8→10，`fulltext_acquisition` 45→90，
+  `citation_analysis` 110→160，`max_steps` 220→320，`max_llm_calls` 400→600，`max_search_calls` 500→700。
+- 结果见 §6.5。
+
+## 6.5 formal-24（提高门槛后的 LLM 运行）
+
+（运行完成后填入。）
 
 ## 7. 未完成与下一步
 

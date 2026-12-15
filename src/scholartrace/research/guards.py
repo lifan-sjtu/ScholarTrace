@@ -23,10 +23,16 @@ from .classify import (
     agent_role,
     ambiguous_attribution,
     descriptive_citer,
-    positive_evaluation,
+    positive_evaluation_detail,
 )
 
 __all__ = ["GuardOutcome", "GuardSwitches", "apply_guards"]
+
+_BLOCK_NAMES = {
+    "contrast_after_cue": "评价词后有转折/否定",
+    "negated": "评价词被否定",
+    "misattributed": "评价词指向其他对象/整组方法",
+}
 
 _ADOPTION_TYPES = {
     CitationType.METHOD_ADOPTION,
@@ -77,17 +83,21 @@ def apply_guards(
         parts.append(message)
         triggered.append(tag)
 
-    # 1) 正面评价守卫：评价词须指向本代表作，且不能被否定/降格。
-    positive, evaluation_kind, evaluation_cue = positive_evaluation(quote, target_title)
+    # 1) 正面评价守卫。原则：守卫只在“有证据表明正面评价不指向代表作”时改写模型判断；
+    #    规则词表没找到评价词不等于模型错了，不能据此降级。
+    positive, evaluation_kind, evaluation_cue, blocked = positive_evaluation_detail(quote, target_title)
     if not switches.positive:
         evaluation_kind = evaluation_kind if positive else None
-    elif sentiment is Sentiment.POSITIVE and not positive:
+    elif sentiment is Sentiment.POSITIVE and blocked:
         sentiment = Sentiment.NEUTRAL
         evaluation_kind = None
-        note("正向评价词不在代表作线索附近，降为 neutral", "positive_downgrade")
-    elif positive and sentiment is not Sentiment.POSITIVE:
-        # 规则发现明确评价词但模型给了 neutral：以可审计的词表证据为准，
-        # 同时保留模型原判断，便于人工复核。
+        note(f"正面评价被拦截（{_BLOCK_NAMES.get(blocked, blocked)}：{evaluation_cue}），降为 neutral", "positive_downgrade")
+    elif sentiment is Sentiment.POSITIVE and not positive:
+        # 模型判定正面、规则没有可审计的评价词：保留模型判断，但不作为“强正面”纳入。
+        note("模型判定正面，规则未找到可审计评价词（保留标签，不单独纳入）", "positive_model_only")
+    elif positive and sentiment in {Sentiment.NEUTRAL, Sentiment.UNKNOWN}:
+        # 规则发现明确评价词但模型给了 neutral/unknown：以可审计的词表证据为准。
+        # 模型给 negative/mixed 时不升级，避免把批评句改成正面。
         sentiment = Sentiment.POSITIVE
         note(f"检测到明确正面评价（{evaluation_kind}：{evaluation_cue}）", "positive_upgrade")
     elif positive:

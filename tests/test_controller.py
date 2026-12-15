@@ -167,12 +167,41 @@ def test_finish_blocked_when_coverage_insufficient() -> None:
                 {"paper_id": "openalex:W1", "title": "Paper 1"},
                 {"paper_id": "openalex:W2", "title": "Paper 2"},
             ],
+            "candidate_citations": [
+                {"citation_id": "c1", "cited_paper_id": "openalex:W1", "citing_paper_id": "openalex:C1", "source": "openalex"},
+                {"citation_id": "c2", "cited_paper_id": "openalex:W2", "citing_paper_id": "openalex:C2", "source": "openalex"},
+            ],
         }
     )
     controller = Controller(
         config=_config(), registry=default_registry(), llm=RuleBasedLLM([], fallback={"action": "finish"})
     )
+    # 还有没尝试过全文的候选引用，且文档数不足：不能结束。
     assert controller._finish_blocked(state) is True
+
+
+def test_finish_allowed_when_candidates_exhausted() -> None:
+    from scholartrace.core.controller import Controller
+    from scholartrace.llm.client import RuleBasedLLM
+
+    state = ResearchState.model_validate(
+        {
+            "run_id": "t-finish-exhausted",
+            "stage": "citation_analysis",
+            "representative_papers": [{"paper_id": "openalex:W1", "title": "Paper 1"}],
+            "candidate_citations": [
+                {"citation_id": "c1", "cited_paper_id": "openalex:W1", "citing_paper_id": "openalex:C1", "source": "openalex"},
+            ],
+            "gaps": [
+                {"gap_id": "gap-001", "target_id": "openalex:C1", "type": "fulltext_unavailable", "status": "exhausted"},
+            ],
+        }
+    )
+    controller = Controller(
+        config=_config(), registry=default_registry(), llm=RuleBasedLLM([], fallback={"action": "finish"})
+    )
+    # 候选都已标记全文不可得：没有可继续的动作，允许结束而不是死循环。
+    assert controller._finish_blocked(state) is False
 
 
 def test_blocked_finish_does_not_mark_state_finished() -> None:
@@ -187,6 +216,9 @@ def test_blocked_finish_does_not_mark_state_finished() -> None:
             "representative_papers": [
                 {"paper_id": "openalex:W1", "title": "Paper 1"},
                 {"paper_id": "openalex:W2", "title": "Paper 2"},
+            ],
+            "candidate_citations": [
+                {"citation_id": "c1", "cited_paper_id": "openalex:W1", "citing_paper_id": "openalex:C9", "source": "openalex"},
             ],
             "documents": [
                 {
