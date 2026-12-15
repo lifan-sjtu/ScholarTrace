@@ -295,14 +295,18 @@ class Controller:
         }
 
     def _continue_recommendation(self, state: ResearchState) -> dict[str, Any] | None:
+        def allowed(name: str) -> bool:
+            tool = self.registry.get(name)
+            return tool is not None and state.stage in tool.spec.stages
+
         pending = state.pending_pairs()
-        if pending:
+        if pending and allowed("locate_citation"):
             first = pending[0]
             cite = next(
                 (item for item in state.candidate_citations if item.citing_paper_id == first.get("paper_id")),
                 None,
             )
-            if cite is not None and cite.reference_marker:
+            if cite is not None and cite.reference_marker and allowed("match_reference"):
                 return {
                     "action": "match_reference",
                     "arguments": {
@@ -316,16 +320,22 @@ class Controller:
                 "arguments": {"document_id": first.get("document_id"), "paper_id": first.get("paper_id")},
                 "reason": "覆盖不足：先定位待处理组合的引用句",
             }
+        exhausted = {
+            gap.target_id
+            for gap in state.gaps
+            if gap.type == GapType.FULLTEXT_UNAVAILABLE and gap.target_id
+        } | {document.paper_id for document in state.documents}
         try:
             batch = self._policy._pick_fulltext_batch(  # noqa: SLF001 - 复用同一套批次选择逻辑
                 [item.model_dump(mode="json") for item in state.candidate_citations],
                 [item.model_dump(mode="json") for item in state.documents],
                 papers=[paper.model_dump(mode="json") for paper in state.representative_papers],
                 limit=3,
+                exclude=exhausted,
             )
         except Exception:  # noqa: BLE001 - 建议失败不影响主循环
             batch = []
-        if batch:
+        if batch and allowed("find_open_version"):
             return {
                 "action": "find_open_version",
                 "arguments": {"paper_ids": batch} if len(batch) > 1 else {"paper_id": batch[0]},
@@ -685,7 +695,12 @@ class Controller:
 
         next_stage = data.get("next_stage")
         if next_stage:
-            state.stage = WorkflowStage(next_stage)
+            stage = WorkflowStage(next_stage)
+            if stage is WorkflowStage.FULLTEXT_ACQUISITION and state.documents and state.pending_pairs():
+                # 已经有全文和待定位组合，不要再退回全文阶段（那里不允许 locate_citation）。
+                pass
+            else:
+                state.stage = stage
         return updated or state.fingerprint() != before
 
     def _apply_updates(self, state: ResearchState, updates: list[Any]) -> bool:

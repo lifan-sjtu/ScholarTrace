@@ -324,8 +324,11 @@ class HeuristicPolicy:
         *,
         papers: list[dict[str, Any]] | None = None,
         limit: int = 3,
+        exclude: set[str] | None = None,
     ) -> list[str]:
         """按被引代表作轮询挑选待下载的引用论文，保证每篇代表作都有机会获得全文。"""
+
+        excluded = set(exclude or ())
 
         downloaded = {doc.get("paper_id") for doc in documents}
         citing_to_cited = {cite["citing_paper_id"]: cite["cited_paper_id"] for cite in citations}
@@ -365,6 +368,7 @@ class HeuristicPolicy:
                         if pid not in downloaded
                         and pid not in batch
                         and pid not in self._skip_papers
+                        and pid not in excluded
                     ),
                     None,
                 )
@@ -383,8 +387,16 @@ class HeuristicPolicy:
             if paper_id and data.get("remaining_papers"):
                 # 该代表作在时间窗内没有可获取的引用：跳过，避免无限重试
                 self._skip_papers.add(paper_id)
-        if action == "find_open_version" and not data.get("documents"):
-            ids = args.get("paper_ids") or [args.get("paper_id")]
-            for paper_id in ids:
-                if paper_id:
-                    self._skip_papers.add(str(paper_id))
+        if action == "find_open_version":
+            # 一批里被跳过（已有全文/已标记缺口）或产生缺口的论文都要记住，
+            # 否则下一批又会把它们选进来，150 条候选只会反复尝试同几篇。
+            for paper_id in data.get("skipped") or []:
+                self._skip_papers.add(str(paper_id))
+            for gap in data.get("gaps") or []:
+                if isinstance(gap, dict) and gap.get("target_id"):
+                    self._skip_papers.add(str(gap["target_id"]))
+            if not data.get("documents"):
+                ids = args.get("paper_ids") or [args.get("paper_id")]
+                for paper_id in ids:
+                    if paper_id:
+                        self._skip_papers.add(str(paper_id))

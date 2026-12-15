@@ -317,3 +317,25 @@ def test_fulltext_budget_counts_papers_not_evidence_rows() -> None:
     decision = policy.decide(context, actions)
     assert decision["action"] == "locate_citation"
     assert decision["arguments"]["document_id"] == "doc-0002"
+
+def test_fulltext_batch_skips_papers_with_gaps_or_documents() -> None:
+    """已经下载或已标记缺口的引用论文不能再被反复选进下载批次。"""
+
+    policy = HeuristicPolicy(Config.model_validate({"run": {}, "target": {"name": "x"}}))
+    citations = [
+        {"citation_id": "c1", "cited_paper_id": "W1", "citing_paper_id": "C1", "source": "openalex"},
+        {"citation_id": "c2", "cited_paper_id": "W1", "citing_paper_id": "C2", "source": "openalex"},
+        {"citation_id": "c3", "cited_paper_id": "W1", "citing_paper_id": "C3", "source": "openalex"},
+    ]
+    documents = [{"document_id": "d1", "paper_id": "C1"}]
+    # C2 已标记全文不可得，C1 已有全文：只剩 C3。
+    batch = policy._pick_fulltext_batch(citations, documents, papers=[], limit=3, exclude={"C2"})  # noqa: SLF001
+    assert batch == ["C3"]
+    # 一批里 skipped/gaps 的论文也要进入跳过集合，避免下一批重复选择。
+    policy._update_skip(  # noqa: SLF001
+        "find_open_version",
+        {"paper_ids": ["C4", "C5"]},
+        {"documents": [{"document_id": "d2"}], "skipped": ["C4"], "gaps": [{"target_id": "C5"}]},
+    )
+    assert {"C4", "C5"} <= policy._skip_papers  # noqa: SLF001
+
