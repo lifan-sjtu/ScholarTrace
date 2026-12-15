@@ -83,7 +83,12 @@ def test_stub_tool_no_progress_stops() -> None:
     state = controller.run(ResearchState(run_id="t-noprogress"))
 
     assert state.finished is True
-    assert state.stop_reason is not None and state.stop_reason.startswith("no_progress")
+    assert state.stop_reason is not None
+    # 连续失败后控制器会用确定性建议回退推进（日志标 system），而不是直接中止；
+    # 回退本身也走不通时才会以 no_progress 结束。
+    assert any(item.decision_source == "system" for item in state.decisions) or state.stop_reason.startswith(
+        "no_progress"
+    )
 
 
 def test_registry_filters_by_stage() -> None:

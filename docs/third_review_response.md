@@ -213,7 +213,33 @@ formal-23 只有 10 篇全文 / 6 条证据就停止，原因不是下载失败�
   `citation_analysis` 110→160，`max_steps` 220→320，`max_llm_calls` 400→600，`max_search_calls` 500→700。
 - 结果见 §6.5。
 
-## 6.5 formal-24（提高门槛后的 LLM 运行）
+## 6.5 提高门槛后的三次运行：两次暴露新问题，第三次见 §6.6
+
+| run | 全文 | 证据 | 停止原因 | 暴露的问题 |
+|---|---:|---:|---|---|
+| formal-24 | 13 | 11 | 模型在 `citation_collection` 阶段调用 `finish` | `_finish_blocked` 只在 `citation_analysis` 阶段生效，换个阶段就能绕过覆盖检查 |
+| formal-25 | 13 | 11 | `invalid_model_output: 阶段 fulltext_acquisition 不允许工具 locate_citation` | ① 控制器推荐的 `locate_citation` 不在当前阶段允许范围内，模型照做被判无效；② 150 条候选只尝试了 21 篇：`find_open_version` 一批 3 篇里被跳过/标记缺口的论文没有被记住，下一批又选同样的论文 |
+
+对应修复（均已提交）：
+
+- 结束判断不再只看阶段：只要已经收集了候选引用，就必须满足“全文 ≥ `min_documents` 且每篇代表作 ≥ `min_documents_per_paper`，或候选已尝试完”才能 `finish`；
+- 控制器的推荐动作必须是当前阶段允许的工具；覆盖不足时推荐 `find_open_version` 批次而不是 `finish`；
+- `collect_citations` 之后若已有全文和待定位组合，不再退回 `fulltext_acquisition`（那里不允许 `locate_citation`）；
+- `find_open_version` 返回的 `skipped` 与 `gaps` 论文进入跳过集合；批次选择支持排除集合，控制器推荐批次时排除已有全文/缺口的论文；
+- 新增单元测试：候选尝试完允许结束、批次不重复选择已跳过论文。
+
+## 6.6 formal-26：又暴露一个死循环
+
+formal-26 全文从 13 涨到 15 后，模型开始反复对 `doc-0015 × W3024566755` 调 `locate_citation` / `match_reference`：
+`W3024566755` 是这篇文档自己的论文 ID，根本不是它引用的代表作。`locate_citation` 正确报错，
+但 `match_reference` 仍然生成一个 `reference_ambiguous` 缺口；缺口 ID 每次递增，控制器把“又多了一个缺口”
+当成有进展，于是 90 多步都在重复同一组合。修复：
+
+- `match_reference` 先校验“该文档确实引用了这篇代表作”，否则直接报错，不再生成缺口；
+- 控制器合并缺口时按 `(type, target_id)` 去重，同一组合反复失败不再产生新缺口，也就不会被算作进展；
+- 这类重复最终会触发 `stagnation` 停止，而不是耗光预算。
+
+## 6.7 formal-27（上述修复后）
 
 （运行完成后填入。）
 

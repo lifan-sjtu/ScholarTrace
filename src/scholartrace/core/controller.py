@@ -186,6 +186,8 @@ class Controller:
     def run(self, state: ResearchState) -> ResearchState:
         failures = 0
         no_op_streak = 0
+        fallback_streak = 0
+        force_fallback = False
         while not state.finished and self.budget.available():
             self.budget.start_step()
             step = self.budget.used.steps - 1
@@ -203,9 +205,25 @@ class Controller:
             context = self._context(state, actions)
             self.budget.consume_llm()
 
+            source_override: str | None = None
             try:
-                raw = self.llm.decide(context, actions)
+                if force_fallback:
+                    # 模型连续失败：改用控制器的确定性建议推进一步（日志标 system），
+                    # 避免整个运行因为几次无效输出而中止。
+                    raw = self._recommend(state, actions, context)
+                    if raw is None:
+                        state.finished = True
+                        state.stop_reason = "no_progress: 模型连续失败且没有可用的确定性建议"
+                        break
+                    source_override = "system"
+                    force_fallback = False
+                    fallback_streak += 1
+                else:
+                    raw = self.llm.decide(context, actions)
                 decision = self._validate(raw, state, step)
+                if source_override:
+                    decision.decision_source = source_override
+                    decision.reason = f"模型连续失败，系统回退到确定性建议：{decision.reason}"
             except LLMError as exc:
                 state.finished = True
                 state.stop_reason = f"llm_error: {exc}"
@@ -260,11 +278,16 @@ class Controller:
             if progressed:
                 # 只有真正产生新进展才清零，避免“失败→重试→失败”被误判为正常。
                 failures = 0
+                fallback_streak = 0
             else:
                 failures += 1
                 if failures >= self.config.run.budget.max_retries:
-                    state.finished = True
-                    state.stop_reason = f"no_progress: {result.error or decision.action}"
+                    if fallback_streak >= 20:
+                        state.finished = True
+                        state.stop_reason = f"no_progress: {result.error or decision.action}"
+                    else:
+                        failures = 0
+                        force_fallback = True
             if self.store is not None:
                 self.store.save_checkpoint(state, self.budget.snapshot())
 
