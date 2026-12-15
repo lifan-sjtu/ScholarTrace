@@ -21,10 +21,13 @@ background / neutral**。reason 里逐条列出命中的词，保证人工可回
 from __future__ import annotations
 
 import re
+from typing import Any
 
+from ..llm.base import LLMError
 from ..schemas import CitationType, Sentiment
 
 __all__ = [
+    "classify_text",
     "adoption_supported",
     "agent_role",
     "descriptive_citer",
@@ -338,18 +341,27 @@ _TARGET_ROLE_START = re.compile(
 )
 
 
-def agent_role(quote: str) -> str:
+def agent_role(quote: str, target_title: str = "") -> str:
     """判断引用句的动作主体是谁。
 
     - citer：引用论文自身（we/our/this paper/our model）；
     - target：代表作作者或方法本身（R-GAT proposes... / The authors of SG-Net used...）；
     - generic：没有明确主语（... are applied to encode each node）。
+
+    除了硬编码的简称，也认“代表作标题开头连续两词位于句首”的情况，例如
+    ``Relational Graph Attention Network (R-GAT, Wang et al., 2020) uses ...``。
     """
 
     if _CITER_ROLE.search(quote):
         return "citer"
     if _TARGET_ROLE_START.match(quote):
         return "target"
+    if target_title:
+        words = [word for word in re.findall(r"[a-z][a-z-]{3,}", target_title.lower()) if word not in _TITLE_STOP]
+        head = quote.lower()[:160]
+        for first, second in zip(words, words[1:], strict=False):
+            if re.match(rf"^\s*(?:\d+\)\s*)?{re.escape(first)}\s+{re.escape(second)}\b", head):
+                return "target"
     return "generic"
 
 
@@ -529,3 +541,59 @@ def positive_supported(quote: str, window: int = 120) -> bool:
     """兼容旧接口：评价词是否指向本代表作（详见 positive_evaluation）。"""
 
     return positive_evaluation(quote)[0]
+
+
+def classify_text(
+    quote: str,
+    llm: Any,
+    *,
+    target_title: str = "",
+    target_cue: str = "",
+    section: str | None = None,
+    allow_rule_fallback: bool = True,
+) -> tuple[list[CitationType], Sentiment, str]:
+    """优先让模型按证据原文判定用途/倾向；模型不可用时回退规则分类。
+
+    ``llm`` 需提供 ``complete_json(system=, user=)``；为 None 或不支持生成时
+    直接走 :func:`classify_quote`，这就是消融实验里的“纯规则”路径。
+    ``allow_rule_fallback=False`` 对应纯 LLM 模式：模型失败时返回空类型 +
+    unknown，不混入规则输出，保证 C2/C3 只测量模型与守卫本身。
+    """
+
+    if not allow_rule_fallback and (llm is None or not getattr(llm, "supports_generation", False)):
+        return [], Sentiment.UNKNOWN, "未配置可用模型（纯 LLM 模式不回退规则）"
+    if llm is not None and getattr(llm, "supports_generation", False):
+        allowed_types = "、".join(item.value for item in CitationType)
+        lines = [
+            "判断下面这段论文正文如何引用目标论文，只输出 JSON：",
+            '{"citation_types": [...], "sentiment": "...", "reason": "..."}',
+            f"citation_types 只能取：{allowed_types}；",
+            "sentiment 只能取 positive/negative/neutral/mixed/unknown。",
+            "判定依据必须来自原文，不得推测；背景提及不能算方法采用。",
+            "如果原文在夸别的方法/资源，不能记作对目标论文的正面评价。",
+            (f"目标论文：{target_title}；线索：{target_cue}。" if target_title else ""),
+            f"章节：{section or '未知'}。",
+            "只有当句子主语是引用论文自身（we/our/this paper/our model），且在方法/实验部分"
+            "采用或扩展目标论文时，才标 method_adoption/method_extension；"
+            "如果主语是 Wang et al./the authors of SG-Net/R-GAT，说明是在描述代表作本身，"
+            "应标 background/theory，不能算引用论文的采用。",
+            f"引用原文：{quote[:1200]}",
+        ]
+        try:
+            payload = llm.complete_json(
+                system="你是引用意图分析器，只输出合法 JSON。",
+                user="\n".join(lines),
+            )
+        except (LLMError, NotImplementedError, AttributeError):
+            payload = None
+        if isinstance(payload, dict):
+            raw_types = payload.get("citation_types") or []
+            types = [CitationType(item) for item in raw_types if item in CitationType._value2member_map_]
+            raw_sentiment = str(payload.get("sentiment") or "unknown")
+            sentiment = Sentiment(raw_sentiment) if raw_sentiment in Sentiment._value2member_map_ else Sentiment.UNKNOWN
+            reason = str(payload.get("reason") or "模型分类").strip()
+            if types:
+                return types, sentiment, reason
+        if not allow_rule_fallback:
+            return [], Sentiment.UNKNOWN, "模型不可用或输出不合法（纯 LLM 模式不回退规则）"
+    return classify_quote(quote)

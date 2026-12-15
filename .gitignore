@@ -35,3 +35,6 @@ data/repos/
 .idea/
 .vscode/
 .DS_Store
+
+# 消融实验保留指标/预测，但不提交原始模型响应缓存
+outputs/ablation/**/llm_cache/

@@ -55,7 +55,8 @@
 | `research/citations.py` | 收集后续引用：每篇代表作按被引降序抽样，保留作者/DOI/机构 |
 | `research/discovery.py` | 作者发现与目标学者确认（CLI `authors` 使用） |
 | `research/fulltext.py` | PDF 下载/解析、句子切分、引用句定位、章节检测、参考文献条目解析 |
-| `research/classify.py` | 引用用途/倾向规则分类、正面评价检测、动作主语判断、精度守卫 |
+| `research/classify.py` | 引用用途/倾向规则分类、LLM 分类（`classify_text`，纯 LLM 不回退）、正面评价检测、动作主语判断 |
+| `research/guards.py` | 可切换的三组守卫（正面评价 / 动作主语 / 其他），`apply_guards` 供工具与消融共用 |
 | `research/identity.py` | 学者身份核验：ORCID 雇佣记录、Wikidata 奖项/学会/雇主、官方页面摘录 |
 | `research/grobid.py` | GROBID TEI 客户端：`biblStruct`、`ref target`、DOI/标题匹配 |
 | `research/synthesis.py` | 结论合成：运行规模、每篇代表作汇总、纳入证据逐条成句、身份核验结论、claim 校验 |
@@ -111,6 +112,9 @@
 | `scripts/doctor.py` | 环境自检：Python、依赖、API key、目录 |
 | `scripts/evaluate_review.py` | 从 `human_review.json` 计算纳入证据 precision/recall |
 | `scripts/evaluate_labeled.py` | 从标注 JSONL 计算 adoption precision/recall、sentiment accuracy，按 run 分解 |
+| `scripts/freeze_test_set.py` | 把标注 CSV 冻结成带上下文/位置/哈希的消融样本文件 + manifest |
+| `scripts/ablation_classify.py` | C0–C4 分类器消融：同一工具路径、共享 LLM 缓存、样本级预测/指标/配对 bootstrap |
+| `scripts/rule_diagnosis.py` | R0–R6 规则守卫行为诊断（无模型调用），输出样本级变化与触发守卫 |
 | `scripts/em_experiment.py` | 半监督 EM 实验：标注 + 未标注引用句 |
 | `scripts/harvest_run.py` | 从旧 run 收集/整理产物（历史辅助脚本） |
 | `scripts/compare_runs.py` | 对比两个 run 的覆盖/证据指标（历史辅助脚本） |
@@ -121,6 +125,8 @@
 | 文件 | 覆盖内容 |
 |---|---|
 | `test_config.py` | 配置校验、非法字段 |
+| `test_guards.py` | 守卫分组开关、未核验不纳入、纯 LLM 不回退规则、expand_context 配置校验 |
+| `test_llm_cache.py` | 原始响应缓存命中与隔离 |
 | `test_schemas.py` | 数据契约、枚举、verified 约束 |
 | `test_author_resolution.py` | 同名作者、机构/ORCID 消歧 |
 | `test_representatives.py` | 代表作排序、去重、时间窗 |

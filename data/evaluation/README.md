@@ -41,3 +41,14 @@
 `human_confirm.csv` 抽取 30 条（10 条 adoption、5 条 positive、5 条 negative、
 10 条 neutral），供人工确认。只需填写 `human_adoption` / `human_sentiment`，
 即可计算 AI 标注与人工判断的一致率。
+
+## 第三阶段：冻结测试集与消融
+
+- `test_set_v1.csv`：46 条，`label_source=ai_blind_review`，`annotator_id=ai_annotator_1`。
+  由 AI 在不查看系统预测的情况下标注，**不是人工 gold**；字段含
+  `citation_role / sentiment / target_match / context_sufficient / annotation_reason`。
+- `test_set_v1_samples.jsonl` + `.manifest.json`：由 `scripts/freeze_test_set.py` 生成，
+  带上下文、章节、核验状态、全文位置和 sha256。只有 10/46 能回查到历史 evidence.json。
+- `human_test_set.csv` / `human_confirm.csv` 仍是空白的人工表单，未填写，不能报告人工一致率。
+- 消融结果：`outputs/ablation/classify-1/`（C0–C4）、`outputs/ablation/rule-diagnosis-1/`（R0–R6），
+  说明见 `docs/third_review_response.md`。

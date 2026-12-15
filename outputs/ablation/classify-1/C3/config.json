@@ -1,0 +1,68 @@
+{
+  "run": {
+    "mode": "full",
+    "output_root": "outputs/runs",
+    "time_range": {
+      "start_year": 2015,
+      "end_year": 2026
+    },
+    "sources": [
+      "openalex",
+      "semantic_scholar",
+      "arxiv"
+    ],
+    "selection": {
+      "representative_papers": 3,
+      "candidates_per_paper": 50,
+      "fulltext_checks_per_paper": 15,
+      "notable_h_index": 40,
+      "exclude_paper_ids": [],
+      "fulltext_per_paper_cap": 8,
+      "min_documents": 12,
+      "candidate_strategy": "cited",
+      "candidate_relevance": 20,
+      "candidate_cited": 10,
+      "candidate_recent": 10,
+      "candidate_random": 5
+    },
+    "budget": {
+      "max_steps": 200,
+      "max_llm_calls": 150,
+      "max_search_calls": 300,
+      "max_retries": 3
+    },
+    "stage_limits": {}
+  },
+  "target": {
+    "name": "王瑞",
+    "english_name": "Rui Wang",
+    "affiliations": [],
+    "homepage": null,
+    "orcid": null,
+    "external_ids": {},
+    "openalex_id": null,
+    "research_direction": null,
+    "notable_citers": []
+  },
+  "llm": {
+    "model": null,
+    "base_url": null,
+    "temperature": 0.0,
+    "max_output_tokens": null
+  },
+  "classification": {
+    "mode": "llm",
+    "use_guards": true,
+    "use_context": false,
+    "expand_context": false
+  },
+  "agent": {
+    "planning_mode": "llm"
+  },
+  "evaluation": {
+    "dataset_version": null,
+    "seed": 42,
+    "cache_llm_responses": true,
+    "save_raw_predictions": true
+  }
+}

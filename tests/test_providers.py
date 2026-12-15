@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
+import scholartrace.providers.openalex as openalex
 from scholartrace.providers import HttpClient, OpenAlexClient, ProviderError
 
 
@@ -66,8 +67,8 @@ def test_on_request_counts_every_attempt() -> None:
     assert counter["n"] == 1
 
 
-def test_openalex_works_follow_cursor() -> None:
-    cursors: list[str | None] = []
+def test_openalex_works_follow_cursor(monkeypatch) -> None:
+    """有 key 用 cursor 翻页；没有 key 用 page 翻页（匿名 cursor 第 2 页会 401）。"""
 
     def work(work_id: str) -> dict:
         return {
@@ -82,13 +83,31 @@ def test_openalex_works_follow_cursor() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/works"
+        assert "api_key" in request.url.params
         cursor = request.url.params.get("cursor")
-        cursors.append(cursor)
         if cursor == "*":
             return httpx.Response(200, json={"meta": {"next_cursor": "c2"}, "results": [work("W1")]})
         return httpx.Response(200, json={"meta": {"next_cursor": None}, "results": [work("W2")]})
 
+    monkeypatch.setattr(openalex, "OPENALEX_API_KEY", "test-key")
     client = OpenAlexClient(make_client(handler, base_url="https://api.openalex.org"))
     works = client.list_author_works("A1", from_year=2015, to_year=2026)
     assert [w["id"] for w in works] == ["https://openalex.org/W1", "https://openalex.org/W2"]
-    assert cursors == ["*", "c2"]
+
+
+def test_openalex_works_use_page_number_without_key(monkeypatch) -> None:
+    pages: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "cursor" not in request.url.params
+        assert "api_key" not in request.url.params
+        page = request.url.params.get("page")
+        pages.append(page)
+        results = [{"id": "https://openalex.org/W1"}] if page == "1" else []
+        return httpx.Response(200, json={"meta": {}, "results": results})
+
+    monkeypatch.setattr(openalex, "OPENALEX_API_KEY", "")
+    client = OpenAlexClient(make_client(handler, base_url="https://api.openalex.org"))
+    works = client.list_citing_works("W9", max_pages=3)
+    assert [w["id"] for w in works] == ["https://openalex.org/W1"]
+    assert pages == ["1", "2"]

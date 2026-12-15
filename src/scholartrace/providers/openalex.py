@@ -14,6 +14,9 @@ from .http import HttpClient
 OPENALEX_BASE = "https://api.openalex.org"
 # polite pool 需要邮箱参数；可用环境变量覆盖，避免把个人邮箱写进代码分支
 DEFAULT_MAILTO = os.environ.get("OPENALEX_MAILTO") or os.environ.get("UNPAYWALL_EMAIL") or "contact@example.com"
+# 2026-12 起 OpenAlex 匿名访问不能用 cursor 翻页（第 2 页起返回 401）；
+# 没配 key 时自动退回 page=N 翻页，保证基线/消融运行不依赖 key。
+OPENALEX_API_KEY = os.environ.get("OPENALEX_API_KEY") or ""
 
 AUTHOR_FIELDS = "id,display_name,orcid,works_count,last_known_institutions,summary_stats,topics"
 WORK_FIELDS = "id,doi,title,publication_year,cited_by_count,authorships,primary_location,type"
@@ -36,7 +39,36 @@ class OpenAlexClient:
         params = dict(kwargs)
         if self._mailto:
             params["mailto"] = self._mailto
+        if OPENALEX_API_KEY:
+            params["api_key"] = OPENALEX_API_KEY
         return params
+
+    def _list_works(self, filters: list[str], *, per_page: int, max_pages: int, sort: str | None = None) -> list[dict[str, Any]]:
+        """按页拉取 /works：有 key 用 cursor，没有 key 用 page 翻页。"""
+
+        works: list[dict[str, Any]] = []
+        cursor = "*"
+        for index in range(max_pages):
+            paging: dict[str, Any] = (
+                {"cursor": cursor} if OPENALEX_API_KEY else {"page": index + 1}
+            )
+            extra: dict[str, Any] = {"sort": sort} if sort else {}
+            data = self._http.get_json(
+                "/works",
+                self._params(
+                    filter=",".join(filters),
+                    **{"per-page": per_page},
+                    **paging,
+                    **extra,
+                    select=WORK_FIELDS,
+                ),
+            )
+            page = list(data.get("results") or [])
+            works.extend(page)
+            cursor = (data.get("meta") or {}).get("next_cursor")
+            if not page or (OPENALEX_API_KEY and not cursor):
+                break
+        return works
 
     # ---- 作者 -----------------------------------------------------------
 
@@ -78,24 +110,7 @@ class OpenAlexClient:
         if to_year is not None:
             filters.append(f"to_publication_date:{to_year}-12-31")
 
-        cursor = "*"
-        works: list[dict[str, Any]] = []
-        for _ in range(max_pages):
-            data = self._http.get_json(
-                "/works",
-                self._params(
-                    filter=",".join(filters),
-                    **{"per-page": per_page},
-                    cursor=cursor,
-                    select=WORK_FIELDS,
-                ),
-            )
-            page = list(data.get("results") or [])
-            works.extend(page)
-            cursor = (data.get("meta") or {}).get("next_cursor")
-            if not cursor or not page:
-                break
-        return works
+        return self._list_works(filters, per_page=per_page, max_pages=max_pages)
 
     def list_citing_works(
         self,
@@ -114,22 +129,4 @@ class OpenAlexClient:
         if to_year is not None:
             filters.append(f"to_publication_date:{to_year}-12-31")
 
-        cursor = "*"
-        works: list[dict[str, Any]] = []
-        for _ in range(max_pages):
-            data = self._http.get_json(
-                "/works",
-                self._params(
-                    filter=",".join(filters),
-                    **{"per-page": per_page},
-                    cursor=cursor,
-                    select=WORK_FIELDS,
-                    sort=sort,
-                ),
-            )
-            page = list(data.get("results") or [])
-            works.extend(page)
-            cursor = (data.get("meta") or {}).get("next_cursor")
-            if not cursor or not page:
-                break
-        return works
+        return self._list_works(filters, per_page=per_page, max_pages=max_pages, sort=sort)

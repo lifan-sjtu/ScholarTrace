@@ -209,9 +209,16 @@ def run_research(args: argparse.Namespace) -> int:
                 if isinstance(work, dict) and work.get("paper_id"):
                     context.works[str(work["paper_id"])] = work
 
-    policy = args.policy or ("rule" if config.run.mode == "baseline" else "llm")
+    policy = args.policy or (
+        "rule" if config.run.mode == "baseline" or config.agent.planning_mode == "rule" else "llm"
+    )
     if policy == "rule":
         manifest.mode = "baseline"
+    manifest.planning_mode = policy
+    manifest.classification = config.classification.model_dump()
+    manifest.model = config.llm.model
+    manifest.dataset_version = config.evaluation.dataset_version
+    store.write_manifest(manifest)
     try:
         if policy == "rule":
             llm = LoggingLLM(HeuristicPolicy(config), store)
@@ -226,6 +233,12 @@ def run_research(args: argparse.Namespace) -> int:
         return 2
 
     context.llm = llm  # classify_citation 用同一模型判定用途/倾向（无生成能力时自动回退规则）
+    # S1 消融：规则规划器 + LLM 分类器；规则策略不调用 LLM 规划。
+    if policy == "rule" and config.classification.mode != "rule":
+        try:
+            context.llm = LoggingLLM(from_env(settings=config.llm), store)
+        except LLMConfigError:
+            context.llm = llm
     controller = Controller(config=config, registry=registry, llm=llm, store=store)
     try:
         state = controller.run(state)
@@ -268,8 +281,12 @@ def resume_run(args: argparse.Namespace) -> int:
     if checkpoint.get("budget"):
         budget.restore(BudgetSnapshot.model_validate(checkpoint["budget"]))
 
+    # 恢复默认沿用原运行的规划方式（manifest），避免续跑时悄悄切换成 LLM 规划。
+    policy = args.policy or manifest_obj.planning_mode or config.agent.planning_mode
+    manifest_obj.planning_mode = policy
+    manifest_obj.classification = config.classification.model_dump()
     try:
-        if args.policy == "rule":
+        if policy == "rule":
             llm = LoggingLLM(HeuristicPolicy(config), store)
         else:
             llm = LoggingLLM(from_env(settings=config.llm), store)
@@ -279,9 +296,14 @@ def resume_run(args: argparse.Namespace) -> int:
 
     context = build_context(config, store=store)
     context.llm = llm
+    if policy == "rule" and config.classification.mode != "rule":
+        try:
+            context.llm = LoggingLLM(from_env(settings=config.llm), store)
+        except LLMConfigError:
+            context.llm = llm
     registry = default_registry(context)
     controller = Controller(config=config, registry=registry, llm=llm, budget=budget, store=store)
-    controller.decision_source = "rule" if args.policy == "rule" else "llm"
+    controller.decision_source = "rule" if policy == "rule" else "llm"
     try:
         state = controller.run(state)
     finally:
@@ -909,7 +931,7 @@ def build_parser() -> argparse.ArgumentParser:
     resume = sub.add_parser("resume", help="从 checkpoint 恢复运行")
     resume.add_argument("--run-id", required=True)
     resume.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
-    resume.add_argument("--policy", choices=["llm", "rule"], default="llm", help="恢复时使用的决策策略")
+    resume.add_argument("--policy", choices=["llm", "rule"], default=None, help="恢复时使用的决策策略（默认沿用原运行）")
     resume.set_defaults(func=resume_run)
 
     authors = sub.add_parser("authors", help="作者消歧并选出代表作（WP1）")

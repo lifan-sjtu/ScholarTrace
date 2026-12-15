@@ -1,0 +1,157 @@
+"""分类守卫的可切换实现，供消融实验（C1/C3、R0–R6）复用。
+
+守卫分三组，彼此独立开关：
+
+- ``positive``：正面评价守卫。评价词必须指向代表作且未被否定/降格；
+- ``subject``：动作主语判断。主语是代表作自身、引用论文只在综述、或位于
+  相关工作/实验章节时，不能记为“引用论文采用了代表作”；
+- ``other``：其他守卫。并列引用过多时无法确认指向、缺少代表作专有线索、
+  句子缺少采用动词。
+
+关闭守卫时仍保留 JSON schema、证据来源、verified 等结构性校验——它们不属于
+语义守卫，不参与消融。``apply_guards`` 是纯函数，默认全开时与历史行为一致。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from ..schemas import CitationType, Sentiment
+from .classify import (
+    adoption_supported,
+    adoption_verb_present,
+    agent_role,
+    ambiguous_attribution,
+    descriptive_citer,
+    positive_evaluation,
+)
+
+__all__ = ["GuardOutcome", "GuardSwitches", "apply_guards"]
+
+_ADOPTION_TYPES = {
+    CitationType.METHOD_ADOPTION,
+    CitationType.METHOD_EXTENSION,
+    CitationType.DATASET_REUSE,
+    CitationType.CODE_REUSE,
+}
+
+
+@dataclass(frozen=True)
+class GuardSwitches:
+    positive: bool = True
+    subject: bool = True
+    other: bool = True
+
+
+@dataclass
+class GuardOutcome:
+    types: list[CitationType]
+    sentiment: Sentiment
+    adopted: bool
+    included: bool
+    strong_positive: bool
+    evaluation_kind: str | None
+    evaluation_cue: str
+    triggered: list[str] = field(default_factory=list)
+    reason: str = ""
+
+
+def apply_guards(
+    quote: str,
+    types: list[CitationType],
+    sentiment: Sentiment,
+    reason: str,
+    *,
+    section: str | None,
+    target_title: str = "",
+    verified: bool,
+    switches: GuardSwitches | None = None,
+) -> GuardOutcome:
+    """按开关组合应用守卫，返回纳入结论及触发记录。"""
+
+    switches = switches or GuardSwitches()
+    triggered: list[str] = []
+    parts: list[str] = [reason]
+
+    def note(message: str, tag: str) -> None:
+        parts.append(message)
+        triggered.append(tag)
+
+    # 1) 正面评价守卫：评价词须指向本代表作，且不能被否定/降格。
+    positive, evaluation_kind, evaluation_cue = positive_evaluation(quote, target_title)
+    if not switches.positive:
+        evaluation_kind = evaluation_kind if positive else None
+    elif sentiment is Sentiment.POSITIVE and not positive:
+        sentiment = Sentiment.NEUTRAL
+        evaluation_kind = None
+        note("正向评价词不在代表作线索附近，降为 neutral", "positive_downgrade")
+    elif positive and sentiment is not Sentiment.POSITIVE:
+        # 规则发现明确评价词但模型给了 neutral：以可审计的词表证据为准，
+        # 同时保留模型原判断，便于人工复核。
+        sentiment = Sentiment.POSITIVE
+        note(f"检测到明确正面评价（{evaluation_kind}：{evaluation_cue}）", "positive_upgrade")
+    elif positive:
+        note(f"正面评价类型：{evaluation_kind}（{evaluation_cue}）", "positive_annotated")
+
+    # 2) 其他守卫。
+    if switches.other and ambiguous_attribution(quote):
+        sentiment = Sentiment.NEUTRAL
+        note("句中并列引用过多，无法确认评价指向本代表作，不纳入正向结论", "ambiguous_attribution")
+
+    adopted = any(item in _ADOPTION_TYPES for item in types)
+    if switches.other and adopted and not adoption_supported(quote, target_title):
+        # 只有 “Wang et al., 2020” 这类泛指线索时，不能确认采用对象；
+        # 保留分类供人工复核，但不再按“方法采用”纳入。
+        adopted = False
+        note("句中缺少代表作专有线索，不能确认采用对象", "adoption_unsupported")
+    if switches.other and adopted and not adoption_verb_present(quote) and section != "method":
+        # “X proposes ...”只是方法描述，不等于后续研究采用了它。
+        # 方法章节中的 “two RGATs capture ...” 这类句子允许没有 use/adopt 动词，
+        # 但仍要过下面的主语判断。
+        adopted = False
+        note("句子仅描述方法，未出现采用/应用/扩展动词", "no_adoption_verb")
+
+    # 3) 动作主语判断。
+    role = agent_role(quote, target_title)
+    if switches.subject and adopted and role == "target":
+        adopted = False
+        note("句子主语是代表作作者/方法本身，属于描述而非引用论文采用", "subject_target")
+    elif switches.subject and adopted and role == "citer" and descriptive_citer(quote):
+        adopted = False
+        note("引用论文只是在介绍/综述代表作，不是采用", "subject_descriptive_citer")
+    elif switches.subject and adopted and role == "generic":
+        if section in {"related_work", "introduction", "background"}:
+            adopted = False
+            note(f"位于 {section} 章节，不能确认引用论文采用", "subject_generic_section")
+        elif section == "experiments":
+            adopted = False
+            note("位于实验/baseline 章节，不能确认引用论文采用", "subject_generic_section")
+        elif section != "method":
+            adopted = False
+            note("缺少方法章节证据，不能确认引用论文采用", "subject_generic_section")
+
+    strong_positive = (
+        positive and evaluation_kind != "weak_evaluative" if switches.positive else sentiment is Sentiment.POSITIVE
+    )
+    included = (adopted and sentiment is not Sentiment.NEGATIVE) or (
+        sentiment is Sentiment.POSITIVE and strong_positive
+    )
+    if included and not verified:
+        # S2 citation context 等非全文证据只能作为线索，不能进入结论。
+        included = False
+        note("非全文核验，不纳入结论", "unverified")
+
+    if sentiment is not Sentiment.POSITIVE:
+        evaluation_kind = None
+    return GuardOutcome(
+        types=types,
+        sentiment=sentiment,
+        adopted=adopted,
+        included=included,
+        strong_positive=strong_positive,
+        evaluation_kind=evaluation_kind,
+        evaluation_cue=evaluation_cue,
+        triggered=triggered,
+        reason="；".join(parts),
+    )
+

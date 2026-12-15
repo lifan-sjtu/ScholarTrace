@@ -1,0 +1,52 @@
+{
+  "experiment": "classifier_ablation",
+  "created_at": "2026-12-15T13:01:23+08:00",
+  "samples": "data/evaluation/test_set_v1_samples.jsonl",
+  "variants": {
+    "C0": {
+      "code": "C0",
+      "mode": "rule",
+      "use_guards": false,
+      "use_context": false,
+      "expand_context": false,
+      "description": "纯规则：无守卫、无上下文"
+    },
+    "C1": {
+      "code": "C1",
+      "mode": "rule",
+      "use_guards": true,
+      "use_context": false,
+      "expand_context": false,
+      "description": "规则 + 守卫"
+    },
+    "C2": {
+      "code": "C2",
+      "mode": "llm",
+      "use_guards": false,
+      "use_context": false,
+      "expand_context": false,
+      "description": "纯 LLM：无守卫、无上下文，失败不回退规则"
+    },
+    "C3": {
+      "code": "C3",
+      "mode": "llm",
+      "use_guards": true,
+      "use_context": false,
+      "expand_context": false,
+      "description": "LLM + 守卫"
+    },
+    "C4": {
+      "code": "C4",
+      "mode": "llm",
+      "use_guards": true,
+      "use_context": true,
+      "expand_context": true,
+      "description": "LLM + 守卫 + 上下文补查"
+    }
+  },
+  "git_commit": "c7f755b6516aaae3ca1dc7c95ae21ec9a34a1350",
+  "label_source": [
+    "ai_blind_review"
+  ],
+  "notes": "AI 盲审标注，不是人工 gold；结果只用于组件行为诊断，不作为正式准确率结论。"
+}

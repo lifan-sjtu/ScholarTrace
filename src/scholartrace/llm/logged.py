@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from typing import Any
 
@@ -14,9 +16,17 @@ from .base import LLMClient
 
 
 class LoggingLLM:
-    def __init__(self, inner: LLMClient, store: RunStore | None = None) -> None:
+    def __init__(self, inner: LLMClient, store: RunStore | None = None, *, cache: bool = True) -> None:
         self.inner = inner
         self.store = store
+        self.cache_enabled = cache and getattr(inner, "supports_generation", False)
+        self.cache_path = store.run_dir / "llm_cache.json" if store is not None else None
+        self.cache: dict[str, Any] = {}
+        if self.cache_enabled and self.cache_path and self.cache_path.exists():
+            try:
+                self.cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self.cache = {}
 
     @property
     def supports_generation(self) -> bool:
@@ -43,12 +53,32 @@ class LoggingLLM:
             lambda: self.inner.complete_text(system=system, user=user),
         )
 
+    def _cache_key(self, kind: str, request: dict[str, Any]) -> str:
+        payload = {
+            "kind": kind,
+            "model": getattr(self.inner, "model", ""),
+            "request": request,
+        }
+        return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
     def _call(self, kind: str, request: dict[str, Any], run: Any) -> Any:
         started = time.monotonic()
         record: dict[str, Any] = {"kind": kind, "request": request}
+        key = self._cache_key(kind, request) if self.cache_enabled else None
+        if key and key in self.cache:
+            record["cache_hit"] = True
+            record["response"] = self.cache[key]
+            record["duration_ms"] = 0
+            if self.store is not None:
+                self.store.append_jsonl("llm_responses.jsonl", record)
+            return self.cache[key]
         try:
             result = run()
             record["response"] = result
+            if key:
+                self.cache[key] = result
+                if self.cache_path is not None:
+                    self.cache_path.write_text(json.dumps(self.cache, ensure_ascii=False), encoding="utf-8")
             return result
         except Exception as exc:  # noqa: BLE001 - 记录后原样抛出，控制器照常处理
             record["error"] = f"{type(exc).__name__}: {exc}"

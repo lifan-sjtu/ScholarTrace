@@ -1,0 +1,437 @@
+{
+  "variants": {
+    "C0": {
+      "total": 46,
+      "failed": 0,
+      "role_accuracy": 0.3488,
+      "role_evaluated": 43,
+      "role_uncertain_excluded": 3,
+      "adoption": {
+        "precision": 0.1333,
+        "recall": 0.5,
+        "f1": 0.2105,
+        "support": 8
+      },
+      "sentiment_accuracy": 0.6522,
+      "sentiment_evaluated": 46,
+      "sentiment_uncertain_excluded": 0,
+      "sentiment_macro_f1": 0.5384,
+      "sentiment_per_class": {
+        "positive": {
+          "precision": 0.2857,
+          "recall": 0.2222,
+          "f1": 0.25,
+          "support": 9
+        },
+        "neutral": {
+          "precision": 0.8333,
+          "recall": 0.8065,
+          "f1": 0.8197,
+          "support": 31
+        },
+        "negative": {
+          "precision": 0.5,
+          "recall": 0.6,
+          "f1": 0.5455,
+          "support": 5
+        },
+        "mixed": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": null,
+          "support": 1
+        }
+      },
+      "sentiment_confusion": {
+        "neutral": {
+          "neutral": 25,
+          "mixed": 2,
+          "positive": 4
+        },
+        "positive": {
+          "negative": 2,
+          "neutral": 5,
+          "positive": 2
+        },
+        "negative": {
+          "negative": 3,
+          "mixed": 1,
+          "positive": 1
+        },
+        "mixed": {
+          "negative": 1
+        }
+      },
+      "included": {
+        "precision": 0.3333,
+        "recall": 0.25,
+        "f1": 0.2857,
+        "support": 4,
+        "predicted_included": 3,
+        "note": "gold_included = 目标匹配且(采用或正面)且已核验；未核验样本系统永不纳入"
+      },
+      "cost": {
+        "llm_logical_calls": 0,
+        "llm_cache_hits": 0,
+        "llm_actual_calls": 0,
+        "llm_failures": 0,
+        "wall_seconds": 0.02,
+        "context_expanded_samples": 0
+      }
+    },
+    "C1": {
+      "total": 46,
+      "failed": 0,
+      "role_accuracy": 0.3488,
+      "role_evaluated": 43,
+      "role_uncertain_excluded": 3,
+      "adoption": {
+        "precision": 0.1333,
+        "recall": 0.5,
+        "f1": 0.2105,
+        "support": 8
+      },
+      "sentiment_accuracy": 0.6957,
+      "sentiment_evaluated": 46,
+      "sentiment_uncertain_excluded": 0,
+      "sentiment_macro_f1": 0.5199,
+      "sentiment_per_class": {
+        "positive": {
+          "precision": 0.3333,
+          "recall": 0.2222,
+          "f1": 0.2667,
+          "support": 9
+        },
+        "neutral": {
+          "precision": 0.8,
+          "recall": 0.9032,
+          "f1": 0.8485,
+          "support": 31
+        },
+        "negative": {
+          "precision": 0.5,
+          "recall": 0.4,
+          "f1": 0.4444,
+          "support": 5
+        },
+        "mixed": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": null,
+          "support": 1
+        }
+      },
+      "sentiment_confusion": {
+        "neutral": {
+          "neutral": 28,
+          "mixed": 1,
+          "positive": 2
+        },
+        "positive": {
+          "negative": 1,
+          "neutral": 6,
+          "positive": 2
+        },
+        "negative": {
+          "negative": 2,
+          "positive": 2,
+          "neutral": 1
+        },
+        "mixed": {
+          "negative": 1
+        }
+      },
+      "included": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": null,
+        "support": 4,
+        "predicted_included": 0,
+        "note": "gold_included = 目标匹配且(采用或正面)且已核验；未核验样本系统永不纳入"
+      },
+      "cost": {
+        "llm_logical_calls": 0,
+        "llm_cache_hits": 0,
+        "llm_actual_calls": 0,
+        "llm_failures": 0,
+        "wall_seconds": 0.01,
+        "context_expanded_samples": 0
+      }
+    },
+    "C2": {
+      "total": 46,
+      "failed": 0,
+      "role_accuracy": 0.7209,
+      "role_evaluated": 43,
+      "role_uncertain_excluded": 3,
+      "adoption": {
+        "precision": 0.6,
+        "recall": 0.75,
+        "f1": 0.6667,
+        "support": 8
+      },
+      "sentiment_accuracy": 0.7826,
+      "sentiment_evaluated": 46,
+      "sentiment_uncertain_excluded": 0,
+      "sentiment_macro_f1": 0.6449,
+      "sentiment_per_class": {
+        "positive": {
+          "precision": 0.5625,
+          "recall": 1.0,
+          "f1": 0.72,
+          "support": 9
+        },
+        "neutral": {
+          "precision": 0.9286,
+          "recall": 0.8387,
+          "f1": 0.8814,
+          "support": 31
+        },
+        "negative": {
+          "precision": 1.0,
+          "recall": 0.2,
+          "f1": 0.3333,
+          "support": 5
+        },
+        "mixed": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": null,
+          "support": 1
+        }
+      },
+      "sentiment_confusion": {
+        "neutral": {
+          "neutral": 26,
+          "positive": 5
+        },
+        "positive": {
+          "positive": 9
+        },
+        "negative": {
+          "negative": 1,
+          "positive": 2,
+          "neutral": 1,
+          "mixed": 1
+        },
+        "mixed": {
+          "neutral": 1
+        }
+      },
+      "included": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6667,
+        "support": 4,
+        "predicted_included": 2,
+        "note": "gold_included = 目标匹配且(采用或正面)且已核验；未核验样本系统永不纳入"
+      },
+      "cost": {
+        "llm_logical_calls": 46,
+        "llm_cache_hits": 46,
+        "llm_actual_calls": 0,
+        "llm_failures": 0,
+        "wall_seconds": 0.03,
+        "context_expanded_samples": 0
+      }
+    },
+    "C3": {
+      "total": 46,
+      "failed": 0,
+      "role_accuracy": 0.7209,
+      "role_evaluated": 43,
+      "role_uncertain_excluded": 3,
+      "adoption": {
+        "precision": 0.6,
+        "recall": 0.75,
+        "f1": 0.6667,
+        "support": 8
+      },
+      "sentiment_accuracy": 0.6957,
+      "sentiment_evaluated": 46,
+      "sentiment_uncertain_excluded": 0,
+      "sentiment_macro_f1": 0.4762,
+      "sentiment_per_class": {
+        "positive": {
+          "precision": 0.3333,
+          "recall": 0.2222,
+          "f1": 0.2667,
+          "support": 9
+        },
+        "neutral": {
+          "precision": 0.7436,
+          "recall": 0.9355,
+          "f1": 0.8286,
+          "support": 31
+        },
+        "negative": {
+          "precision": 1.0,
+          "recall": 0.2,
+          "f1": 0.3333,
+          "support": 5
+        },
+        "mixed": {
+          "precision": null,
+          "recall": 0.0,
+          "f1": null,
+          "support": 1
+        }
+      },
+      "sentiment_confusion": {
+        "neutral": {
+          "neutral": 29,
+          "positive": 2
+        },
+        "positive": {
+          "neutral": 7,
+          "positive": 2
+        },
+        "negative": {
+          "negative": 1,
+          "positive": 2,
+          "neutral": 2
+        },
+        "mixed": {
+          "neutral": 1
+        }
+      },
+      "included": {
+        "precision": 1.0,
+        "recall": 0.25,
+        "f1": 0.4,
+        "support": 4,
+        "predicted_included": 1,
+        "note": "gold_included = 目标匹配且(采用或正面)且已核验；未核验样本系统永不纳入"
+      },
+      "cost": {
+        "llm_logical_calls": 46,
+        "llm_cache_hits": 46,
+        "llm_actual_calls": 0,
+        "llm_failures": 0,
+        "wall_seconds": 0.03,
+        "context_expanded_samples": 0
+      }
+    },
+    "C4": {
+      "total": 46,
+      "failed": 0,
+      "role_accuracy": 0.7674,
+      "role_evaluated": 43,
+      "role_uncertain_excluded": 3,
+      "adoption": {
+        "precision": 0.6667,
+        "recall": 1.0,
+        "f1": 0.8,
+        "support": 8
+      },
+      "sentiment_accuracy": 0.6957,
+      "sentiment_evaluated": 46,
+      "sentiment_uncertain_excluded": 0,
+      "sentiment_macro_f1": 0.4762,
+      "sentiment_per_class": {
+        "positive": {
+          "precision": 0.3333,
+          "recall": 0.2222,
+          "f1": 0.2667,
+          "support": 9
+        },
+        "neutral": {
+          "precision": 0.7436,
+          "recall": 0.9355,
+          "f1": 0.8286,
+          "support": 31
+        },
+        "negative": {
+          "precision": 1.0,
+          "recall": 0.2,
+          "f1": 0.3333,
+          "support": 5
+        },
+        "mixed": {
+          "precision": null,
+          "recall": 0.0,
+          "f1": null,
+          "support": 1
+        }
+      },
+      "sentiment_confusion": {
+        "neutral": {
+          "neutral": 29,
+          "positive": 2
+        },
+        "positive": {
+          "neutral": 7,
+          "positive": 2
+        },
+        "negative": {
+          "negative": 1,
+          "positive": 2,
+          "neutral": 2
+        },
+        "mixed": {
+          "neutral": 1
+        }
+      },
+      "included": {
+        "precision": 1.0,
+        "recall": 0.25,
+        "f1": 0.4,
+        "support": 4,
+        "predicted_included": 1,
+        "note": "gold_included = 目标匹配且(采用或正面)且已核验；未核验样本系统永不纳入"
+      },
+      "cost": {
+        "llm_logical_calls": 46,
+        "llm_cache_hits": 37,
+        "llm_actual_calls": 9,
+        "llm_failures": 0,
+        "wall_seconds": 77.88,
+        "context_expanded_samples": 0
+      }
+    }
+  },
+  "samples": "data/evaluation/test_set_v1_samples.jsonl",
+  "total": 46,
+  "paired_bootstrap_sentiment_accuracy": {
+    "C1-C0": {
+      "pairs": 46,
+      "delta_accuracy": 0.0435,
+      "ci95": [
+        -0.087,
+        0.1739
+      ],
+      "rounds": 1000,
+      "seed": 42
+    },
+    "C2-C0": {
+      "pairs": 46,
+      "delta_accuracy": 0.1304,
+      "ci95": [
+        -0.0435,
+        0.3043
+      ],
+      "rounds": 1000,
+      "seed": 42
+    },
+    "C3-C2": {
+      "pairs": 46,
+      "delta_accuracy": -0.087,
+      "ci95": [
+        -0.2174,
+        0.0435
+      ],
+      "rounds": 1000,
+      "seed": 42
+    },
+    "C4-C3": {
+      "pairs": 46,
+      "delta_accuracy": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "rounds": 1000,
+      "seed": 42
+    }
+  }
+}

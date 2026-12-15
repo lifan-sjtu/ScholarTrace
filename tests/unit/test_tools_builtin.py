@@ -483,3 +483,91 @@ def test_find_open_version_s2_fallback_on_download_failure(tmp_path, monkeypatch
         assert result.data["evidence"][0]["quote"].startswith("We use RGAT")
     finally:
         ctx.close()
+
+
+def test_classify_guards_can_be_disabled_for_ablation() -> None:
+    from scholartrace.config import Config
+    from scholartrace.tools.context import ToolContext
+
+    class _LLM:
+        supports_generation = True
+
+        def complete_json(self, *, system: str, user: str) -> dict[str, object]:
+            return {"citation_types": ["method_adoption"], "sentiment": "neutral", "reason": "模型判定采用"}
+
+    config = Config.model_validate(
+        {
+            "run": {},
+            "target": {"name": "王瑞", "english_name": "Rui Wang"},
+            "classification": {"use_guards": False},
+        }
+    )
+    ctx = ToolContext(config)
+    ctx.llm = _LLM()  # type: ignore[assignment]
+    registry = default_registry(ctx)
+    evidence = _evidence(
+        quote="R-GAT (Wang et al., 2020) proposes a dependency tree structure.",
+        verification_status="verified",
+    )
+    state = _state(
+        evidence=[evidence],
+        representative_papers=[
+            {"paper_id": "openalex:W1", "title": "Relational Graph Attention Network", "year": 2020}
+        ],
+        candidate_citations=[
+            {
+                "citation_id": "cit-0001",
+                "cited_paper_id": "openalex:W1",
+                "citing_paper_id": "openalex:C1",
+                "source": "openalex",
+            }
+        ],
+    )
+    try:
+        result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, state)
+        assert result.data["updates"][0]["patch"]["included"] is True
+    finally:
+        ctx.close()
+
+
+def test_classify_rule_mode_ignores_llm() -> None:
+    from scholartrace.config import Config
+    from scholartrace.tools.context import ToolContext
+
+    class _LLM:
+        supports_generation = True
+
+        def complete_json(self, *, system: str, user: str) -> dict[str, object]:
+            return {"citation_types": ["background"], "sentiment": "neutral", "reason": "模型判定背景"}
+
+    config = Config.model_validate(
+        {
+            "run": {},
+            "target": {"name": "王瑞", "english_name": "Rui Wang"},
+            "classification": {"mode": "rule"},
+        }
+    )
+    ctx = ToolContext(config)
+    ctx.llm = _LLM()  # type: ignore[assignment]
+    registry = default_registry(ctx)
+    evidence = _evidence(
+        quote="We use the relational graph attention network (Wang et al. 2020b) as the graph encoder.",
+        verification_status="verified",
+    )
+    state = _state(
+        evidence=[evidence],
+        representative_papers=[{"paper_id": "openalex:W1", "title": "RGAT", "year": 2020}],
+        candidate_citations=[
+            {
+                "citation_id": "cit-0001",
+                "cited_paper_id": "openalex:W1",
+                "citing_paper_id": "openalex:C1",
+                "source": "openalex",
+            }
+        ],
+    )
+    try:
+        result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, state)
+        assert "method_adoption" in result.data["updates"][0]["patch"]["citation_types"]
+    finally:
+        ctx.close()

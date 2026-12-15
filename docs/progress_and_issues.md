@@ -1,7 +1,7 @@
 # ScholarTrace 当前进度与问题
 
-> 快照日期：2026-12-14
-> 对应代码：`main` / `3874b0d`
+> 快照日期：2026-12-15（第三阶段消融已执行，见 §10）
+> 对应代码：`main` / 见 `git log -1`
 > 最终运行：`outputs/runs/formal-22/`
 
 ## 1. 一句话进度
@@ -202,3 +202,15 @@ scripts\run_dashboard.bat formal-22
 python -m pytest
 python -m ruff check src tests scripts
 ```
+
+## 10. 第三阶段（2026-12-15）：消融开关与实验
+
+- 新增可切换的分类器配置（`mode/use_guards/use_context/expand_context`）与规划配置
+  （`agent.planning_mode`），默认行为不变；`RunManifest` 记录实际开关。
+- 新增 `scripts/freeze_test_set.py`、`scripts/ablation_classify.py`、`scripts/rule_diagnosis.py`。
+- 冻结测试集 `test_set_v1`（46 条，AI 盲审标注，非人工 gold；仅 10/46 可回查历史证据）。
+- 结果：模型分类 role acc 0.35→0.72，但守卫在 LLM 输出上是负贡献（C3−C2 sentiment −0.087）；
+  `positive_upgrade` 会把批评句误升级为正面；C4 的上下文补查在当前测试集上无法测量。
+  详见 `docs/third_review_response.md`。
+- 顺带修复：OpenAlex 匿名 cursor 翻页 401 → 无 key 时自动改用 `page=N`。
+- S1（规则规划 + 完整分类器）运行：`outputs/runs/s1-24/`（结果见第三阶段回应 §6）。

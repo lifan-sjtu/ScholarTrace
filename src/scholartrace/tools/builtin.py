@@ -13,22 +13,14 @@ from __future__ import annotations
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from ..llm.base import LLMError
 from ..providers.openalex import short_id
 from ..research.author_resolution import build_author, matches_institution, name_score, normalise
 from ..research.citations import collect_candidate_citations
-from ..research.classify import (
-    adoption_supported,
-    adoption_verb_present,
-    agent_role,
-    ambiguous_attribution,
-    citation_reference_count,
-    classify_quote,
-    descriptive_citer,
-    positive_evaluation,
-)
+from ..research.classify import citation_reference_count, classify_text
 from ..research.fulltext import (
     PageText,
     citation_needles,
@@ -39,6 +31,7 @@ from ..research.fulltext import (
     open_access_pdf,
 )
 from ..research.grobid import GROBID_URL, extract_references, match_target, parse_pdf
+from ..research.guards import GuardSwitches, apply_guards
 from ..research.identity import verify_scholar
 from ..research.representatives import select_representatives
 from ..schemas import (
@@ -1240,45 +1233,18 @@ def _classify(
     target_title: str = "",
     target_cue: str = "",
     section: str | None = None,
+    allow_rule_fallback: bool = True,
 ) -> tuple[list[CitationType], Sentiment, str]:
-    """优先让模型按证据原文判定用途/倾向；模型不可用时回退规则分类。"""
+    """兼容旧接口：见 :func:`scholartrace.research.classify.classify_text`。"""
 
-    llm = getattr(context, "llm", None)
-    if llm is not None and getattr(llm, "supports_generation", False):
-        allowed_types = "、".join(item.value for item in CitationType)
-        lines = [
-            "判断下面这段论文正文如何引用目标论文，只输出 JSON：",
-            '{"citation_types": [...], "sentiment": "...", "reason": "..."}',
-            f"citation_types 只能取：{allowed_types}；",
-            "sentiment 只能取 positive/negative/neutral/mixed/unknown。",
-            "判定依据必须来自原文，不得推测；背景提及不能算方法采用。",
-            "如果原文在夸别的方法/资源，不能记作对目标论文的正面评价。",
-            (f"目标论文：{target_title}；线索：{target_cue}。" if target_title else ""),
-            f"章节：{section or '未知'}。",
-            "只有当句子主语是引用论文自身（we/our/this paper/our model），且在方法/实验部分"
-            "采用或扩展目标论文时，才标 method_adoption/method_extension；"
-            "如果主语是 Wang et al./the authors of SG-Net/R-GAT，说明是在描述代表作本身，"
-            "应标 background/theory，不能算引用论文的采用。",
-            f"引用原文：{quote[:1200]}",
-        ]
-        try:
-            payload = llm.complete_json(
-                system="你是引用意图分析器，只输出合法 JSON。",
-                user=chr(10).join(lines),
-            )
-        except (LLMError, NotImplementedError, AttributeError):
-            payload = None
-        if isinstance(payload, dict):
-            raw_types = payload.get("citation_types") or []
-            types = [CitationType(item) for item in raw_types if item in CitationType._value2member_map_]
-            raw_sentiment = str(payload.get("sentiment") or "unknown")
-            sentiment = (
-                Sentiment(raw_sentiment) if raw_sentiment in Sentiment._value2member_map_ else Sentiment.UNKNOWN
-            )
-            reason = str(payload.get("reason") or "模型分类").strip()
-            if types:
-                return types, sentiment, reason
-    return classify_quote(quote)
+    return classify_text(
+        quote,
+        getattr(context, "llm", None),
+        target_title=target_title,
+        target_cue=target_cue,
+        section=section,
+        allow_rule_fallback=allow_rule_fallback,
+    )
 
 
 class ClassifyCitationTool(_Tool):
@@ -1306,8 +1272,24 @@ class ClassifyCitationTool(_Tool):
                 },
             )
         quote = evidence.quote or evidence.context or ""
+        classification = getattr(getattr(self.context, "config", None), "classification", None)
+        mode = getattr(classification, "mode", "hybrid")
+        use_guards = getattr(classification, "use_guards", True)
+        use_context = getattr(classification, "use_context", True)
+        expand_context = bool(getattr(classification, "expand_context", False))
         # 模型看“本句 + 上下文”，避免短句缺少主语而误判；守卫仍只针对本句。
-        model_text = quote if not evidence.context else quote + "\n[上下文] " + evidence.context
+        context_text = evidence.context or ""
+        context_expanded = False
+        if use_context and expand_context and not context_text and evidence.offsets and evidence.document_id:
+            # C4 消融：允许从同一冻结全文补查上下文（与 expand_context 工具同窗口），
+            # 只补上下文，不改短引与位置。
+            pages = self._pages(evidence.document_id, state)
+            page_text = next((page.text for page in pages if page.page == evidence.page), "")
+            left = max(0, evidence.offsets[0] - 600)
+            right = min(len(page_text), evidence.offsets[1] + 600)
+            context_text = page_text[left:right].strip()
+            context_expanded = bool(context_text)
+        model_text = quote if not use_context or not context_text else quote + "\n[上下文] " + context_text
         target_title = ""
         target_cue = ""
         for cite in state.candidate_citations:
@@ -1322,82 +1304,41 @@ class ClassifyCitationTool(_Tool):
                 surname = (self.context.config.target.english_name or "").split()[-1:] or [""]
                 target_cue = f"{surname[0]} et al., {paper.year or ''}".strip()
             break
+        classify_context = self.context if mode != "rule" else SimpleNamespace(llm=None)
         types, sentiment, reason = _classify(
             model_text,
-            self.context,
+            classify_context,
             target_title=target_title,
             target_cue=target_cue,
             section=evidence.section,
+            # llm = 纯模型（失败不回退）；hybrid = 模型优先、失败回退规则（默认）。
+            allow_rule_fallback=mode != "llm",
         )
-        # 证据精度守卫：评价词须指向本代表作，且不能被否定/降格。
-        positive, evaluation_kind, evaluation_cue = positive_evaluation(quote, target_title)
-        if sentiment == Sentiment.POSITIVE and not positive:
-            sentiment = Sentiment.NEUTRAL
-            evaluation_kind = None
-            reason = f"{reason}；正向评价词不在代表作线索附近，降为 neutral"
-        elif positive and sentiment is not Sentiment.POSITIVE:
-            # 规则发现明确评价词但模型给了 neutral：以可审计的词表证据为准，
-            # 同时保留模型原判断，便于人工复核。
-            sentiment = Sentiment.POSITIVE
-            reason = f"{reason}；检测到明确正面评价（{evaluation_kind}：{evaluation_cue}）"
-        elif positive:
-            reason = f"{reason}；正面评价类型：{evaluation_kind}（{evaluation_cue}）"
-        if ambiguous_attribution(quote):
-            sentiment = Sentiment.NEUTRAL
-            reason = f"{reason}；句中并列引用过多，无法确认评价指向本代表作，不纳入正向结论"
-        # 课程要求的高价值证据有两类，满足其一即可纳入：
-        #   1) 明确的正面评价（且评价词已确认指向本代表作）；
-        #   2) 被后续研究直接采用、扩展、复用数据或代码（不要求同时有评价词）。
-        adopted = any(
-            item
-            in {
-                CitationType.METHOD_ADOPTION,
-                CitationType.METHOD_EXTENSION,
-                CitationType.DATASET_REUSE,
-                CitationType.CODE_REUSE,
-            }
-            for item in types
+        outcome = apply_guards(
+            quote,
+            types,
+            sentiment,
+            reason,
+            section=evidence.section,
+            target_title=target_title,
+            verified=evidence.verification_status is VerificationStatus.VERIFIED,
+            switches=GuardSwitches(
+                positive=use_guards,
+                subject=use_guards,
+                other=use_guards,
+            ),
         )
-        if adopted and not adoption_supported(quote, target_title):
-            # 只有 “Wang et al., 2020” 这类泛指线索时，不能确认采用对象；
-            # 保留分类供人工复核，但不再按“方法采用”纳入。
-            adopted = False
-            reason = f"{reason}；句中缺少代表作专有线索，不能确认采用对象"
-        if adopted and not adoption_verb_present(quote) and evidence.section != "method":
-            # “X proposes ...”只是方法描述，不等于后续研究采用了它。
-            # 方法章节中的 “two RGATs capture ...” 这类句子允许没有 use/adopt 动词，
-            # 但仍要过下面的主语判断。
-            adopted = False
-            reason = f"{reason}；句子仅描述方法，未出现采用/应用/扩展动词"
-        role = agent_role(quote)
-        if adopted and role == "target":
-            adopted = False
-            reason = f"{reason}；句子主语是代表作作者/方法本身，属于描述而非引用论文采用"
-        elif adopted and role == "citer" and descriptive_citer(quote):
-            adopted = False
-            reason = f"{reason}；引用论文只是在介绍/综述代表作，不是采用"
-        elif adopted and role == "generic":
-            if evidence.section in {"related_work", "introduction", "background"}:
-                adopted = False
-                reason = f"{reason}；位于 {evidence.section} 章节，不能确认引用论文采用"
-            elif evidence.section == "experiments":
-                adopted = False
-                reason = f"{reason}；位于实验/baseline 章节，不能确认引用论文采用"
-            elif evidence.section != "method":
-                adopted = False
-                reason = f"{reason}；缺少方法章节证据，不能确认引用论文采用"
-        strong_positive = positive and evaluation_kind != "weak_evaluative"
-        included = (adopted and sentiment is not Sentiment.NEGATIVE) or (
-            sentiment is Sentiment.POSITIVE and strong_positive
-        )
-        if included and evidence.verification_status is not VerificationStatus.VERIFIED:
-            # S2 citation context 等非全文证据只能作为线索，不能进入结论。
-            included = False
-            reason = f"{reason}；非全文核验（{evidence.verification_status.value}），不纳入结论"
+        types, sentiment = outcome.types, outcome.sentiment
+        evaluation_kind = outcome.evaluation_kind
+        included = outcome.included
+        reason = outcome.reason
         return ToolResult(
             tool=self.spec.name,
             ok=True,
             data={
+                "context_expanded": context_expanded,
+                "guards_triggered": outcome.triggered,
+                "adopted": outcome.adopted,
                 "updates": [
                     {
                         "collection": "evidence",

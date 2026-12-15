@@ -107,12 +107,45 @@ class LLMSettings(_Model):
     max_output_tokens: int | None = Field(default=None, ge=1)
 
 
+class ClassificationSettings(_Model):
+    """分类器消融开关；默认行为与当前版本一致。"""
+
+    mode: Literal["rule", "llm", "hybrid"] = "hybrid"
+    use_guards: bool = True
+    # 只控制“是否把已有 context 交给分类器”，不是补查。
+    use_context: bool = True
+    # C4 消融：允许从同一冻结全文补查上下文（需要 offsets + document_id）。
+    expand_context: bool = False
+
+    @model_validator(mode="after")
+    def _expand_needs_context(self) -> ClassificationSettings:
+        if self.expand_context and not self.use_context:
+            raise ValueError("expand_context=true 需要 use_context=true")
+        return self
+
+
+class AgentSettings(_Model):
+    """规划器模式；rule 不得偷偷调用 LLM 规划。"""
+
+    planning_mode: Literal["rule", "llm"] = "llm"
+
+
+class EvaluationSettings(_Model):
+    dataset_version: str | None = None
+    seed: int = Field(default=42, ge=0)
+    cache_llm_responses: bool = True
+    save_raw_predictions: bool = True
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     run: RunSettings = Field(default_factory=RunSettings)
     target: TargetProfile = Field(default_factory=TargetProfile)
     llm: LLMSettings = Field(default_factory=LLMSettings)
+    classification: ClassificationSettings = Field(default_factory=ClassificationSettings)
+    agent: AgentSettings = Field(default_factory=AgentSettings)
+    evaluation: EvaluationSettings = Field(default_factory=EvaluationSettings)
     # 加载时注入；不参与序列化。
     source_path: Path | None = Field(default=None, exclude=True)
 

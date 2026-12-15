@@ -1,0 +1,37 @@
+{
+  "dataset": "ScholarTrace frozen citation classification test set",
+  "version": "test_set_v1",
+  "created_at": "2026-12-15T12:50:15+08:00",
+  "label_file": "data/evaluation/test_set_v1.csv",
+  "label_sha256": "c4ef46da8c1cacff6b1a3af670dd199df0e170e9b2ca4cef0a6282875dd080d7",
+  "samples_file": "data/evaluation/test_set_v1_samples.jsonl",
+  "samples_sha256": "0aebd0148344f506711df8c3c398ab438ea78ecf956ad79dcf316ca86cd9732e",
+  "total": 46,
+  "traceable_to_evidence": 10,
+  "label_source": [
+    "ai_blind_review"
+  ],
+  "annotators": [
+    "ai_annotator_1"
+  ],
+  "role_support": {
+    "adoption": 8,
+    "background": 16,
+    "comparison": 17,
+    "criticism": 2,
+    "uncertain": 3
+  },
+  "sentiment_support": {
+    "mixed": 1,
+    "negative": 5,
+    "neutral": 31,
+    "positive": 9
+  },
+  "target_match_support": {
+    "no": 3,
+    "uncertain": 7,
+    "yes": 36
+  },
+  "git_commit": "c7f755b6516aaae3ca1dc7c95ae21ec9a34a1350",
+  "notes": "AI 盲审标注（标注时未查看系统预测），不是人工 gold；只用于开发诊断与消融对照。"
+}
