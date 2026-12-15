@@ -15,6 +15,14 @@ from ..storage.artifacts import RunStore
 from .base import LLMClient
 
 
+def _json_default(value: Any) -> Any:
+    """请求里偶尔混有 pydantic 对象：按字段序列化，保证缓存键稳定且不抛错。"""
+
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    return str(value)
+
+
 class LoggingLLM:
     def __init__(self, inner: LLMClient, store: RunStore | None = None, *, cache: bool = True) -> None:
         self.inner = inner
@@ -59,7 +67,8 @@ class LoggingLLM:
             "model": getattr(self.inner, "model", ""),
             "request": request,
         }
-        return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        text = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=_json_default)
+        return hashlib.sha256(text.encode()).hexdigest()
 
     def _call(self, kind: str, request: dict[str, Any], run: Any) -> Any:
         started = time.monotonic()

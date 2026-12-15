@@ -295,3 +295,16 @@ def test_decision_records_observation_and_alternatives() -> None:
     # 脚本决策没有给出候选时，记录当时阶段可选的其他动作。
     assert "finish" in first.alternatives or first.alternatives
     assert "mark_unknown" not in first.alternatives
+
+def test_trim_observation_makes_pydantic_json_safe() -> None:
+    from scholartrace.core.controller import _trim_observation
+    from scholartrace.schemas import Evidence
+
+    evidence = Evidence.model_validate(
+        {"evidence_id": "ev-0001", "citation_id": "c1", "quote": "q", "page": 1, "verification_status": "verified"}
+    )
+    data = _trim_observation({"evidence": [evidence]})
+    import json
+
+    assert json.dumps(data)  # 不再抛 TypeError
+    assert data["evidence"][0]["evidence_id"] == "ev-0001"

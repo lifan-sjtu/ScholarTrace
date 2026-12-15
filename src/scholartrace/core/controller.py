@@ -803,7 +803,13 @@ def _trim_observation(data: Any, *, budget: int = 4000) -> Any:
 
     import json
 
-    text = json.dumps(data, ensure_ascii=False, default=str)
+    def _default(value: Any) -> Any:
+        # 工具结果里可能带 pydantic 对象（如 Evidence）：转成可 JSON 的字段，而不是 repr 字符串。
+        if hasattr(value, "model_dump"):
+            return value.model_dump(mode="json")
+        return str(value)
+
+    text = json.dumps(data, ensure_ascii=False, default=_default)
     if len(text) <= budget:
-        return data
+        return json.loads(text)
     return {"truncated": True, "preview": text[:budget]}
