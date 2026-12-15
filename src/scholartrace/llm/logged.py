@@ -64,6 +64,9 @@ class LoggingLLM:
     def _call(self, kind: str, request: dict[str, Any], run: Any) -> Any:
         started = time.monotonic()
         record: dict[str, Any] = {"kind": kind, "request": request}
+        # 规则规划器也经过这里以便留痕；标明它不是模型调用，避免成本统计混淆。
+        if not getattr(self.inner, "supports_generation", True):
+            record["local_policy"] = True
         key = self._cache_key(kind, request) if self.cache_enabled else None
         if key and key in self.cache:
             record["cache_hit"] = True

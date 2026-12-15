@@ -14,8 +14,8 @@
 | P0 R0–R6 规则行为诊断 | ✅ 已执行 | `outputs/ablation/rule-diagnosis-1/`，见 §4 |
 | P0 46 条独立人工标注 | ⚠️ AI 盲审代替 | `data/evaluation/test_set_v1.csv`，`annotator_id=ai_annotator_1`，不是人工 gold |
 | P1 C0–C4 分类器消融 | ✅ 已执行 | `outputs/ablation/classify-1/`，见 §5 |
-| P1 S1 系统级消融 | 见 §6 | 规则规划 + 完整分类器 |
-| P1 复核 Claim 支持关系、展示真实决策 | ⏳ 未做 | 留待最终运行后从 decision_log 选取 |
+| P1 S1 系统级消融 | ✅ 已执行 | `s1-25`，并与同日 S0/S2 对照，见 §6 |
+| P1 展示真实自主决策 | ✅ | formal-23 `d0007→d0008`，见 §6.2；Claim 语义支持复核仍未做 |
 | P1 最终运行 + 干净环境复现 | ⏳ 未做 | 先完成消融 |
 | P2 报告/PPT | ⏳ 未做 | — |
 
@@ -111,14 +111,86 @@ agent:
 
 **为什么不立刻按这些错误调守卫**：这些样本已经看过结果，再调规则并报告同一测试集就不再是独立结果。守卫的修正（放宽简称线索、`positive_upgrade` 前检查转折/否定）列入下一轮，并需在新建的、带全文的测试集上验证。
 
-## 6. S1 系统级消融
+## 6. S1 系统级消融（规则规划 + 完整分类器）
 
-（运行中/结果见下一节。）
+命令：`python -m scholartrace.cli research --config configs/wang_rui.yaml --policy rule --run-id s1-25`
+（`--policy rule` = 规划器走 `HeuristicPolicy`；`classification.mode` 保持默认 `hybrid`，分类器单独调用模型。）
+
+| run | 规划 | 分类 | 代表作 | 全文 | 正文证据 | verified | 纳入 | 身份核验 | 停止理由 |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| s1-25（S1） | 规则 | LLM+守卫 | 4 | 13 | 11 | 11 | 1 | 0 | 覆盖率达标进入结论阶段 |
+| s1-24（S1 重跑） | 规则 | LLM+守卫 | 4 | 13 | 11 | 11 | 1 | 0 | 同上 |
+
+- s1-24 与 s1-25 结果完全一致（同一候选池、temperature 0），说明规则规划路径在相同输入下可重复。
+- s1-24 的 `decision_log.decision_source` 全部误标为 `llm`：`run_research` 没有像 `resume` 那样设置 `controller.decision_source`。已修复并重跑 s1-25（44 条决策全部 `rule`）；s1-24 保留作为错误记录，不用于结论。
+- 纳入的 1 条：`ev-0001`，“the model is improved comprehensively based on SG-Net model and FSR model”（method_extension）。
+- S1 的 LLM 调用：44 次 `decide`（规则规划器不调用模型，这 44 次是日志记录的占位——实际 `decide` 由 `HeuristicPolicy` 本地返回）+ 14 次 `complete_json`（分类）。
+
+**可比性说明**：s1-25 与 baseline-22 / formal-22 不在同一天、同一候选池（本次 OpenAlex 返回 4 篇代表作，历史运行为 3 篇），因此 §6.1 的 S0/S2 需要用当前代码重跑后再做严格比较（见 §6.1）。
+
+## 6.1 S0 / S1 / S2 同日同代码对照（2026-12-15）
+
+| 编号 | run | 规划 | 分类 | 代表作 | 全文 | 正文证据 | verified | 纳入 | 身份核验 | 决策数 | 模型调用 |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| S0 | baseline-23 | 规则 | 规则 | 4 | 13 | 11 | 11 | 2 | 0 | 48 | 0 |
+| S1 | s1-25 | 规则 | LLM+守卫 | 4 | 13 | 11 | 11 | 1 | 0 | 44 | 14 次 `complete_json`（44 次 `decide` 为本地规则占位） |
+| S2 | formal-23 | LLM | LLM+守卫 | 3 | 10 | 6 | 5 | 1 | 3 | 40 | 47（40 decide + 7 complete_json） |
+
+命令：
+
+```bat
+:: S0：规则规划 + 规则分类
+python -m scholartrace.cli research --config configs/wang_rui.yaml --policy rule --classification-mode rule --run-id baseline-23
+:: S1：规则规划 + 完整分类器
+python -m scholartrace.cli research --config configs/wang_rui.yaml --policy rule --run-id s1-25
+:: S2：LLM 规划 + 完整分类器
+python -m scholartrace.cli research --config configs/wang_rui.yaml --policy llm --run-id formal-23
+```
+
+读法（单次运行、探索性）：
+
+- **S1−S0（分类器的贡献）**：文档与证据完全相同（13/11），因为规划器一样；差异只在分类。
+  S0 纳入 2 条，其中 `ev-0003`“Two parsers are selected: (a) Stanford Parser … a well-known toolkit”是明显误纳入
+  （引用的是 Stanford Parser，不是代表作；规则词表命中 `toolkit`/`code_reuse`）。S1 把它排除，只保留
+  `ev-0001`（基于 SG-Net 的方法扩展）。这是一个可回查的“分类器避免误纳入”的实例。
+- **S2−S1（自主规划的贡献）**：这次 LLM 规划**没有**带来更多全文/证据（10/6 对 13/11），但完成了 3 次引用者身份核验，
+  并且停止理由是“证据已分类、作者已核验、无待处理组合”。formal-22（12-13 的 S2）是 24/20/5，
+  与 formal-23 差异很大——LLM 规划的单次运行波动明显，不能用一次运行下“自主规划更好/更差”的结论。
+- 三次运行的候选池仍不完全一致（S0/S1 选出 4 篇代表作，S2 选出 3 篇；OpenAlex 结果随时间变化），
+  所以这不是严格意义上的同快照对照；严格对照需要先把候选池与全文快照冻结到本地再跑。
+
+## 6.2 真实自主决策展示（formal-23）
+
+| 字段 | 内容 |
+|---|---|
+| decision_id / step | `d0007` → `d0008`（step 8→9），阶段 `citation_analysis` |
+| 前序观察 | `obs-0007`：`locate_citation(doc-0001, W2998665041)` 成功，生成证据 `ev-0002`（quote：“In this paper the model is improved comprehensively based on SG-Net model and FSR model…”） |
+| selected_action | `classify_citation {"evidence_id": "ev-0002"}` |
+| reason | “locate_citation 已成功定位 cit-0051 的引用句，证据 ev-0002 已生成且 verification_status 为 verified，按阶段推进顺序需先分类该证据，再继续处理其他引用。” |
+| expected_result | 返回 ev-0002 的分类结果（引用类型、情感倾向、是否计入正向结论） |
+| decision_source | `llm`（`d0008` 的 `budget_before.llm_calls=8` → `budget_after=9`） |
+| 工具结果 | `obs-0008`：`citation_types=[method_extension]`，`sentiment=neutral`，`included=true`，`guards_triggered=[positive_downgrade]`——模型原判正面，守卫因评价词不在代表作线索附近降为 neutral，但因“基于 SG-Net 改进”保留纳入 |
+| 是否解决缺口 | 是：`ev-0002` 从未分类变为已分类并纳入；后续 `d0009` 转去获取其他候选的全文 |
+
+说明：formal-23 运行时 `observation_ids` 与 `alternatives` 还没有写入（代码已在本轮补上：决策记录上一条 `result_id`，模型未给候选时记录当时可选动作）。
+formal-23 的 40 条决策全部是 `decision_source=llm`；s1-25 的 44 条全部是 `rule`。
+
+## 6.3 错误分析（真实样本）
+
+| 类型 | 样本 | 现象 | 来源 |
+|---|---|---|---|
+| 引用对象错误 | t037 / t046 | “Wang et al., 2024c”是强化学习方向论文，不是 R-GAT/SG-Net；系统按作者+年份线索把它当成代表作引用 | test_set_v1 |
+| 动作主语错误 | ev-0009（baseline-23） | “R-GAT proposes a novel aspect-oriented dependency tree”被规则判为 method_adoption（主语是代表作） | baseline-23 |
+| 比较误判为采用 | ev-0003（baseline-23） | “Stanford Parser … a well-known toolkit”命中 toolkit/code_reuse 被纳入 | baseline-23 |
+| 正面评价误判（降级过头） | t016/t017/t021/t023/t024/t040 | “RGAT gives consistently higher accuracy…”等真实正面比较被守卫降为 neutral（没有年份/作者线索） | C3 对 C2 |
+| 正面评价误判（误升级） | t029 | “SG-Net … improve the performance, but it does not show the potential…”被 `improve` 升级为 positive，模型原判 mixed 更接近标注 | C3 对 C2 |
+| 上下文不足 | t032 / t042 | “In the Dual RGAT module, we take the node…”单句无代表作名；有上下文时模型能识别为 adoption | C2 对 C4 |
+| 全文获取失败 | 多数候选 | 本次 S0/S1 候选 100+，只拿到 13 篇全文（覆盖率 6.5%） | s1-25 |
 
 ## 7. 未完成与下一步
 
 1. 重新冻结一个**可回查全文**的测试集（每条样本保留 `document_id/page/offsets/local_path`），否则 C4 无法测量补查贡献；建议从 formal-11/12/15/22 的 verified 证据中分层抽取 60–100 条。
 2. 真人复核 `test_set_v1.csv` 的 46 条（至少复核 adoption 与 positive/negative 两端），记录分歧与裁决；在此之前不输出正式准确率。
 3. 修正守卫的两处机制问题，在新测试集上验证后再决定是否默认开启 `positive_upgrade`。
-4. 从真实 `decision_log.jsonl` 选取一条由中间证据触发的决策，展示 `observation / alternatives / selected_action / reason / decision_source` 与前后证据 ID。
+4. Claim 的语义支持关系复核（`claim_problems` 只做结构检查）。
 5. 干净环境复现、课程报告与 PPT。

@@ -159,10 +159,20 @@ def _log_decision(store: RunStore, *, stage: WorkflowStage, action: str, reason:
     )
 
 
+def _apply_overrides(config: Config, args: argparse.Namespace) -> None:
+    """命令行覆盖消融开关（S0/S1/S2 不必各写一份配置文件）。"""
+
+    if getattr(args, "mode", None):
+        config.run.mode = args.mode
+    if getattr(args, "classification_mode", None):
+        config.classification.mode = args.classification_mode
+    if getattr(args, "planning_mode", None):
+        config.agent.planning_mode = args.planning_mode
+
+
 def run_research(args: argparse.Namespace) -> int:
     config = load_config(args.config)
-    if args.mode:
-        config.run.mode = args.mode
+    _apply_overrides(config, args)
 
     run_id = args.run_id or build_run_id()
     store = RunStore(config.run.output_root, run_id)
@@ -240,6 +250,7 @@ def run_research(args: argparse.Namespace) -> int:
         except LLMConfigError:
             context.llm = llm
     controller = Controller(config=config, registry=registry, llm=llm, store=store)
+    controller.decision_source = "rule" if policy == "rule" else "llm"
     try:
         state = controller.run(state)
     finally:
@@ -254,6 +265,7 @@ def run_research(args: argparse.Namespace) -> int:
 
 def resume_run(args: argparse.Namespace) -> int:
     config = load_config(args.config)
+    _apply_overrides(config, args)
     store = RunStore(config.run.output_root, args.run_id)
     checkpoint_path = store.run_dir / "checkpoint.json"
     if not checkpoint_path.exists():
@@ -921,6 +933,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="从既有运行目录的产物继续（复制为新的 run_id），例如 wp1-wangrui",
     )
     research.add_argument(
+        "--classification-mode",
+        choices=["rule", "llm", "hybrid"],
+        default=None,
+        help="覆盖 classification.mode（S0 用 rule，S1/S2 用 hybrid）",
+    )
+    research.add_argument(
+        "--planning-mode",
+        choices=["rule", "llm"],
+        default=None,
+        help="覆盖 agent.planning_mode（默认按配置文件）",
+    )
+    research.add_argument(
         "--policy",
         choices=["llm", "rule"],
         default=None,
@@ -932,6 +956,8 @@ def build_parser() -> argparse.ArgumentParser:
     resume.add_argument("--run-id", required=True)
     resume.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
     resume.add_argument("--policy", choices=["llm", "rule"], default=None, help="恢复时使用的决策策略（默认沿用原运行）")
+    resume.add_argument("--classification-mode", choices=["rule", "llm", "hybrid"], default=None)
+    resume.add_argument("--planning-mode", choices=["rule", "llm"], default=None)
     resume.set_defaults(func=resume_run)
 
     authors = sub.add_parser("authors", help="作者消歧并选出代表作（WP1）")

@@ -213,4 +213,6 @@ python -m ruff check src tests scripts
   `positive_upgrade` 会把批评句误升级为正面；C4 的上下文补查在当前测试集上无法测量。
   详见 `docs/third_review_response.md`。
 - 顺带修复：OpenAlex 匿名 cursor 翻页 401 → 无 key 时自动改用 `page=N`。
-- S1（规则规划 + 完整分类器）运行：`outputs/runs/s1-24/`（结果见第三阶段回应 §6）。
+- 系统级消融（同日）：S0 `baseline-23`（13 全文/11 证据/2 纳入，含 1 条 Stanford Parser 误纳入）、
+  S1 `s1-25`（13/11/1）、S2 `formal-23`（10/6/1，3 次身份核验）。LLM 规划单次运行波动大，不下优劣结论。
+  详见 `docs/third_review_response.md` §6。

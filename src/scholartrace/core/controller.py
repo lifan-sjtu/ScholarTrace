@@ -95,6 +95,7 @@ class Controller:
 
         self._policy = HeuristicPolicy(config)
         self.decision_source = "llm"
+        self._last_result_id: str | None = None
 
     def _advance_stage(self, state: ResearchState, step: int, reason: str) -> bool:
         """记录一条 advance_stage 决策并进入下一阶段；无下一阶段时返回 False。"""
@@ -231,6 +232,7 @@ class Controller:
             decision.budget_before = before
             decision.budget_after = self.budget.snapshot()
             decision.result_id = f"obs-{step:04d}"
+            self._last_result_id = decision.result_id
             self._stage_used[decision.stage.value if decision.stage else state.stage.value] = (
                 self._stage_used.get(decision.stage.value if decision.stage else state.stage.value, 0) + 1
             )
@@ -529,7 +531,15 @@ class Controller:
             reason=str(raw.get("reason") or ""),
             expected_result=raw.get("expected_result"),
             decision_source=self.decision_source,
-            alternatives=[str(item) for item in (raw.get("alternatives") or [])],
+            # 模型做决定时看到的上一条观察（没有则为空）。
+            observation_ids=[self._last_result_id] if getattr(self, "_last_result_id", None) else [],
+            # 模型没有给出候选时，如实记录“当时可选的其他动作”，便于复核它为何不选。
+            alternatives=[str(item) for item in (raw.get("alternatives") or [])]
+            or [
+                str(item["name"])
+                for item in self.registry.schemas(state.stage)
+                if item.get("name") and item["name"] != action
+            ],
         )
 
     def _finish_blocked(self, state: ResearchState) -> bool:

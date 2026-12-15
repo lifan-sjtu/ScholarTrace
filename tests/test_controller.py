@@ -236,3 +236,25 @@ def test_decision_records_source_and_alternatives() -> None:
     )
     assert decision.decision_source == "rule"
     assert decision.alternatives == ["locate_citation", "classify_citation"]
+
+
+def test_decision_records_observation_and_alternatives() -> None:
+    """决策日志必须能回查：上一条观察、当时可选动作、决策来源。"""
+
+    llm = RuleBasedLLM(
+        script=[
+            {"action": "mark_unknown", "arguments": {"target_id": "ev-1", "reason": "无全文", "gap_type": "fulltext_unavailable"}, "reason": "r1"},
+            {"action": "finish", "arguments": {"reason": "done"}, "reason": "r2"},
+        ],
+        fallback={"action": "finish", "arguments": {"reason": "fallback"}, "reason": "fallback"},
+    )
+    controller = Controller(config=_config(), registry=default_registry(), llm=llm)
+    controller.decision_source = "rule"
+    state = controller.run(ResearchState(run_id="t-obs"))
+    first, second = state.decisions[0], state.decisions[1]
+    assert first.observation_ids == []
+    assert second.observation_ids == [first.result_id]
+    assert second.decision_source == "rule"
+    # 脚本决策没有给出候选时，记录当时阶段可选的其他动作。
+    assert "finish" in first.alternatives or first.alternatives
+    assert "mark_unknown" not in first.alternatives
