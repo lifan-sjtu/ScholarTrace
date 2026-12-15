@@ -98,8 +98,8 @@
 |---|---|
 | `reporting/report.py` | 中文 HTML 报告渲染、coverage 计算、程序化停止理由 |
 | `reporting/templates/report.html.j2` | 报告模板：范围、结论、身份核验、证据表、决策、缺口、局限 |
-| `reporting/dashboard.py` | 单文件交互看板：筛选、展开原文、结论回查、代表作覆盖、决策与缺口 |
-| `reporting/server.py` | 本地 HTTP 服务：运行列表 `/`、单 run 看板 `/run/<run_id>`、`make_server()` 供桌面窗口复用 |
+| `reporting/dashboard.py` | 单文件交互看板：顶部选运行 + 选“方面”（概览/代表作/候选引用/全文/正文证据/分类统计/身份核验/缺口与失败/决策过程/模型调用/结论），每个方面有自己的下拉筛选，行可展开回查原文、位置、理由与来源 |
+| `reporting/server.py` | 本地 HTTP 服务：运行列表 `/`（可先选运行和方面再打开）、单 run 看板 `/run/<run_id>#方面`、`/api/runs` 运行列表、`make_server()` 供桌面窗口复用 |
 
 ## 10. scripts
 

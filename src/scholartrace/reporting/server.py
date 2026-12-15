@@ -31,6 +31,11 @@ input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;borde
 .row{display:flex;gap:18px;flex-wrap:wrap;color:#9aa4b2;font-size:12px}
 .tag{display:inline-block;padding:1px 8px;border-radius:10px;background:#232a36;font-size:11px;margin-left:8px}
 .tag.ok{background:#123524;color:#5fd38d}.tag.bad{background:#3a1d1d;color:#ff8a8a}
+.quick{display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:#171a21;border:1px solid #262b36;
+  border-radius:10px;padding:12px 14px;margin-bottom:16px}
+.quick label{font-size:12px;color:#9aa4b2;margin-right:6px}
+.quick select{background:#0f1115;color:#e6e6e6;border:1px solid #2a2f3a;border-radius:7px;padding:6px 8px}
+.quick button{background:#245c8f;color:#fff;border:0;border-radius:7px;padding:7px 14px;cursor:pointer}
 """
 
 _INDEX_JS = """
@@ -51,6 +56,16 @@ def _summarise_run(run_dir: Path) -> dict:
     info: dict = {"run_id": run_dir.name, "finished": None, "stage": "", "stop_reason": "",
                   "documents": None, "evidence": None, "candidates": None,
                   "papers": None, "mtime": run_dir.stat().st_mtime}
+    manifest_path = run_dir / "run_manifest.json"
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            info.update(
+                finished=manifest.get("status") == "completed",
+                stop_reason=str(manifest.get("stop_reason") or "")[:160],
+            )
+        except (OSError, ValueError):
+            pass
     checkpoint = run_dir / "checkpoint.json"
     if checkpoint.exists():
         try:
@@ -58,9 +73,9 @@ def _summarise_run(run_dir: Path) -> dict:
             state = payload.get("state") or {}
             budget = payload.get("budget") or {}
             info.update(
-                finished=state.get("finished"),
+                finished=state.get("finished") if info["finished"] is None else info["finished"],
                 stage=state.get("stage", ""),
-                stop_reason=(state.get("stop_reason") or "")[:160],
+                stop_reason=(state.get("stop_reason") or info["stop_reason"] or "")[:160],
                 documents=len(state.get("documents") or []),
                 evidence=len(state.get("evidence") or []),
                 candidates=len(state.get("candidate_citations") or []),
@@ -94,13 +109,32 @@ def _index_page(run_root: Path) -> str:
             f'<div class="row" style="margin-top:6px"><span>{_escape(reason)}</span></div></a>'
         )
     body = "".join(cards) or '<p class="meta">还没有运行产物。先执行 scripts\\run_agent.bat。</p>'
+    options = "".join(f'<option value="{_escape(r.name)}">{_escape(r.name)}</option>' for r in runs)
+    aspects = [
+        ("overview", "概览"), ("papers", "代表作"), ("citations", "候选引用"), ("documents", "全文"),
+        ("evidence", "正文证据"), ("stats", "分类统计"), ("scholars", "身份核验"), ("gaps", "缺口与失败"),
+        ("decisions", "决策过程"), ("llm", "模型调用"), ("claims", "结论"),
+    ]
+    aspect_options = "".join(f'<option value="{k}">{n}</option>' for k, n in aspects)
+    quick = (
+        f'<div class="quick"><label>运行 <select id="run">{options}</select></label>'
+        f'<label>想看什么 <select id="aspect">{aspect_options}</select></label>'
+        f'<button id="open">打开</button></div>'
+        if runs
+        else ""
+    )
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <title>ScholarTrace 运行</title><style>{_INDEX_STYLE}</style></head><body><div class="wrap">
 <h1>ScholarTrace 运行列表</h1>
-<div class="meta">共 {len(runs)} 次运行 · 点击进入交互式证据看板</div>
+<div class="meta">共 {len(runs)} 次运行 · 选择运行和想看的方面，或直接点击卡片进入</div>
+{quick}
 <input id="q" placeholder="搜索 run_id / 停止原因 / 阶段">
 {body}
-</div><script>{_INDEX_JS}</script></body></html>"""
+</div><script>{_INDEX_JS}
+const open=document.getElementById('open');
+if(open)open.addEventListener('click',()=>{{const r=document.getElementById('run').value,
+  a=document.getElementById('aspect').value;location.href='/run/'+encodeURIComponent(r)+'#'+a;}});
+</script></body></html>"""
 
 
 def _escape(text: str) -> str:
@@ -129,6 +163,21 @@ def _build_handler(run_root: Path):
             path = unquote(parsed.path)
             if path in ("/", "/index.html"):
                 self._send(_index_page(run_root))
+                return
+            if path == "/api/runs":
+                dirs = sorted(
+                    (p for p in run_root.iterdir() if p.is_dir() and (p / "checkpoint.json").exists()),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                ) if run_root.exists() else []
+                self._send(
+                    json.dumps(
+                        [{"run_id": d.name, "finished": _summarise_run(d).get("finished")} for d in dirs],
+                        ensure_ascii=False,
+                    ),
+                    200,
+                    "application/json; charset=utf-8",
+                )
                 return
             if path.startswith("/run/"):
                 run_id = path[len("/run/"):].strip("/")
