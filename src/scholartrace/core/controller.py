@@ -94,6 +94,7 @@ class Controller:
         from ..llm.policy import HeuristicPolicy
 
         self._policy = HeuristicPolicy(config)
+        self.decision_source = "llm"
 
     def _advance_stage(self, state: ResearchState, step: int, reason: str) -> bool:
         """记录一条 advance_stage 决策并进入下一阶段；无下一阶段时返回 False。"""
@@ -112,6 +113,7 @@ class Controller:
             reason=reason,
             budget_before=self.budget.snapshot(),
             budget_after=self.budget.snapshot(),
+            decision_source="system",
         )
         state.decisions.append(decision)
         if self.store is not None:
@@ -150,6 +152,7 @@ class Controller:
                 reason=f"阶段 {current} 已用 {used} 步（上限 {limit}），且已是终末阶段，停止运行",
                 budget_before=self.budget.snapshot(),
                 budget_after=self.budget.snapshot(),
+                decision_source="system",
             )
             state.decisions.append(decision)
             if self.store is not None:
@@ -525,6 +528,8 @@ class Controller:
             arguments=arguments,
             reason=str(raw.get("reason") or ""),
             expected_result=raw.get("expected_result"),
+            decision_source=self.decision_source,
+            alternatives=[str(item) for item in (raw.get("alternatives") or [])],
         )
 
     def _finish_blocked(self, state: ResearchState) -> bool:

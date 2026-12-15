@@ -281,6 +281,7 @@ def resume_run(args: argparse.Namespace) -> int:
     context.llm = llm
     registry = default_registry(context)
     controller = Controller(config=config, registry=registry, llm=llm, budget=budget, store=store)
+    controller.decision_source = "rule" if args.policy == "rule" else "llm"
     try:
         state = controller.run(state)
     finally:

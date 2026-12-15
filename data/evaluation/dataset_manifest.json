@@ -1,0 +1,23 @@
+{
+  "dataset": "ScholarTrace citation evidence labels",
+  "version": "2026-12-15",
+  "total": 200,
+  "adoption_positive": 40,
+  "sentiment_positive": 22,
+  "sentiment_negative": 5,
+  "label_source": "ai_review",
+  "human_confirmed": false,
+  "sources": {
+    "historical_runs": 58,
+    "s2_citation_contexts": 80,
+    "prior_ai_review": 62
+  },
+  "runs": [
+    "formal-11",
+    "formal-12",
+    "formal-15",
+    "s2-rgat"
+  ],
+  "git_commit": "e652a9915947d581dfb65e38959cb6d71cf94b6d",
+  "notes": "AI 复核标注，不是人工 gold；人工抽检见 human_confirm.csv / human_test_set.csv。"
+}

@@ -33,3 +33,7 @@ class Decision(SchemaBase):
     result_id: str | None = None
     budget_before: BudgetSnapshot = Field(default_factory=BudgetSnapshot)
     budget_after: BudgetSnapshot = Field(default_factory=BudgetSnapshot)
+    # llm / rule / system，区分模型决策、规则策略与程序守卫。
+    decision_source: str = "llm"
+    # 模型考虑过的候选动作（可为空），便于复盘“为什么选这个”。
+    alternatives: list[str] = Field(default_factory=list)

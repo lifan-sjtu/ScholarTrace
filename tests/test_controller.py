@@ -217,3 +217,22 @@ def test_blocked_finish_does_not_mark_state_finished() -> None:
     controller._apply(state, decision, result)
     assert state.finished is False
     assert controller._last_observation["data"]["no_op"] is True
+
+
+def test_decision_records_source_and_alternatives() -> None:
+    controller = Controller(
+        config=_config(), registry=default_registry(), llm=RuleBasedLLM([], fallback={"action": "finish"})
+    )
+    controller.decision_source = "rule"
+    decision = controller._validate(
+        {
+            "action": "finish",
+            "arguments": {"reason": "测试"},
+            "reason": "规则决策",
+            "alternatives": ["locate_citation", "classify_citation"],
+        },
+        ResearchState.model_validate({"run_id": "t-source", "stage": "input"}),
+        step=0,
+    )
+    assert decision.decision_source == "rule"
+    assert decision.alternatives == ["locate_citation", "classify_citation"]
