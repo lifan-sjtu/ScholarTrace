@@ -218,6 +218,7 @@ class Controller:
                     source_override = "system"
                     force_fallback = False
                     fallback_streak += 1
+                    no_op_streak = 0
                 else:
                     raw = self.llm.decide(context, actions)
                 decision = self._validate(raw, state, step)
@@ -266,6 +267,9 @@ class Controller:
                 if no_op_streak >= 8:
                     state.finished = True
                     state.stop_reason = "stagnation: 连续 8 步调用均被幂等跳过，模型陷入重复"
+                elif no_op_streak >= 3:
+                    # 连续几次都在重复已有动作：下一步改用确定性建议，把运行拉回有效工作。
+                    force_fallback = True
             else:
                 no_op_streak = 0
 
