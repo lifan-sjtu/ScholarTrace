@@ -518,9 +518,20 @@ def positive_evaluation(quote: str, target_title: str = "") -> tuple[bool, str, 
     if not target_positions:
         return False, "", ""
 
+    # 评价词如果本身就是代表作标题里的词（如 RAFT = “Robust Adversarial Fusion Transformer”
+    # 里的 robust），或原文中是大写开头的专名，就不是在“夸”，不能当评价线索。
+    title_words = {
+        word for word in re.findall(r"[a-z][a-z-]{3,}", target_title.lower()) if word not in _TITLE_STOP
+    }
     for match in _EVAL_CUE_RE.finditer(text):
         cue = match.group(0).strip()
         cue_start = match.start()
+        if cue in title_words:
+            continue
+        if quote[cue_start : cue_start + 1].isupper() and not re.search(
+            r"[.!?]\s*$", quote[max(0, cue_start - 3) : cue_start]
+        ):
+            continue
         before_targets = [position for position in target_positions if position < cue_start]
         after_targets = [position for position in target_positions if position > cue_start]
         nearest_before = max(before_targets) if before_targets else None

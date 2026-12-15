@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from scholartrace.config import Config
 from scholartrace.llm.base import LLMError
-from scholartrace.research.classify import classify_quote
+from scholartrace.research.classify import classify_quote, positive_evaluation
 from scholartrace.research.guards import GuardSwitches, apply_guards
 from scholartrace.schemas import CitationType, Sentiment
 
@@ -106,3 +106,14 @@ def test_llm_mode_does_not_fall_back_to_rules() -> None:
     # LLM 不可用时，hybrid 仍回退规则。
     types, _, _ = classify_text("We use R-GAT.", SimpleNamespace(supports_generation=False))
     assert CitationType.METHOD_ADOPTION in types
+
+def test_method_name_words_are_not_praise() -> None:
+    """RAFT 标题里的 robust 不是评价词，不能把 neutral 升级成 positive。"""
+
+    quote = "Wang et al. [14] proposed the robust adversarial fusion transformer, which combines multiple views."
+    title = "Robust Adversarial Fusion Transformer for Text Retrieval"
+    assert positive_evaluation(quote, title) == (False, "", "")
+    # 大写开头的专名同理。
+    assert positive_evaluation("We use the Robust Adversarial Fusion Transformer (Wang et al., 2020).", "")[0] is False
+    # 真正的评价词仍应命中。
+    assert positive_evaluation("RGAT (Wang et al., 2020) is effective and powerful for ABSA.", "")[0] is True

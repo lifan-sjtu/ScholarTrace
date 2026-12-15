@@ -115,6 +115,7 @@
 | `scripts/freeze_test_set.py` | 把标注 CSV 冻结成带上下文/位置/哈希的消融样本文件 + manifest |
 | `scripts/ablation_classify.py` | C0–C4 分类器消融：同一工具路径、共享 LLM 缓存、样本级预测/指标/配对 bootstrap |
 | `scripts/rule_diagnosis.py` | R0–R6 规则守卫行为诊断（无模型调用），输出样本级变化与触发守卫 |
+| `scripts/reclassify_run.py` | 用当前分类器重新判定历史 run 的证据标签（相同请求命中缓存） |
 | `scripts/em_experiment.py` | 半监督 EM 实验：标注 + 未标注引用句 |
 | `scripts/harvest_run.py` | 从旧 run 收集/整理产物（历史辅助脚本） |
 | `scripts/compare_runs.py` | 对比两个 run 的覆盖/证据指标（历史辅助脚本） |
