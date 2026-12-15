@@ -218,7 +218,8 @@ class Controller:
                     source_override = "system"
                     force_fallback = False
                     fallback_streak += 1
-                    no_op_streak = 0
+                    # 不清零 no_op_streak：回退动作若仍是 no_op，要继续累计到 8 次才会停止，
+                    # 否则“回退→no_op→再回退”会一直循环到预算耗尽。
                 else:
                     raw = self.llm.decide(context, actions)
                 decision = self._validate(raw, state, step)
