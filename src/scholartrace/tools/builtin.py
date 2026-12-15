@@ -887,6 +887,17 @@ class MatchReferenceTool(_Tool):
         )
         # 优先走 GROBID TEI：DOI/标题精确匹配正文 ref target，解决同年多篇论文消歧。
         doc = next((item for item in state.documents if item.document_id == document_id), None)
+        if doc is not None and not any(
+            cite.citing_paper_id == doc.paper_id and cite.cited_paper_id == paper_id
+            for cite in state.candidate_citations
+        ):
+            # 该文档并没有引用这篇代表作（模型常把引用论文自己的 ID 当成被引论文），
+            # 直接报错，不要用 reference_ambiguous 缺口把它变成“有进展”。
+            return ToolResult(
+                tool=self.spec.name,
+                ok=False,
+                error=f"候选引用集合中没有该引用关系：{doc.paper_id} 并未引用 {paper_id}",
+            )
         target_paper = next(
             (item for item in state.representative_papers if item.paper_id == paper_id),
             None,

@@ -736,11 +736,23 @@ class Controller:
         if not items:
             return
         existing = {getattr(item, id_attr) for item in target}
+        # 缺口按 (type, target_id) 去重：同一个组合反复失败不应每次都生成新缺口，
+        # 否则控制器会把“重复失败”误判为有进展，陷入死循环。
+        gap_keys = {
+            (getattr(item, "type", None), getattr(item, "target_id", None))
+            for item in target
+            if hasattr(item, "target_id")
+        }
         for item in items:
             obj = item if isinstance(item, model) else model.model_validate(item)
             key = getattr(obj, id_attr)
             if key in existing:
                 continue
+            if hasattr(obj, "target_id"):
+                gap_key = (getattr(obj, "type", None), obj.target_id)
+                if gap_key in gap_keys:
+                    continue
+                gap_keys.add(gap_key)
             target.append(obj)
             existing.add(key)
 
