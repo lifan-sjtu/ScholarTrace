@@ -327,11 +327,57 @@ class Controller:
             tool = self.registry.get(name)
             return tool is not None and state.stage in tool.spec.stages
 
+        # 全局文档数达到阈值后，仍优先补齐代表作之间的最低覆盖。
+        # 否则续跑会直接处理已有文档的 pending_pairs，导致某篇代表作长期没有全文。
+        selection = self.config.run.selection
+        cited_by_document = {
+            doc.paper_id: {
+                cite.cited_paper_id
+                for cite in state.candidate_citations
+                if cite.citing_paper_id == doc.paper_id
+            }
+            for doc in state.documents
+        }
+        covered = {
+            paper_id: sum(1 for cited_ids in cited_by_document.values() if paper_id in cited_ids)
+            for paper_id in {paper.paper_id for paper in state.representative_papers}
+        }
+        needs_balancing = any(
+            count < selection.min_documents_per_paper for count in covered.values()
+        )
+        if needs_balancing and allowed("find_open_version"):
+            exhausted = {
+                gap.target_id
+                for gap in state.gaps
+                if gap.type == GapType.FULLTEXT_UNAVAILABLE and gap.target_id
+            } | {document.paper_id for document in state.documents}
+            try:
+                batch = self._policy._pick_fulltext_batch(
+                    [item.model_dump(mode="json") for item in state.candidate_citations],
+                    [item.model_dump(mode="json") for item in state.documents],
+                    papers=[paper.model_dump(mode="json") for paper in state.representative_papers],
+                    limit=3,
+                    exclude=exhausted,
+                )
+            except Exception:  # noqa: BLE001 - 建议失败不影响主循环
+                batch = []
+            if batch:
+                return {
+                    "action": "find_open_version",
+                    "arguments": {"paper_ids": batch} if len(batch) > 1 else {"paper_id": batch[0]},
+                    "reason": "代表作全文覆盖不均衡，优先补齐每篇代表作的最低全文数量",
+                }
+
         pending = state.pending_pairs()
         if pending and allowed("locate_citation"):
             first = pending[0]
             cite = next(
-                (item for item in state.candidate_citations if item.citing_paper_id == first.get("paper_id")),
+                (
+                    item
+                    for item in state.candidate_citations
+                    if item.citing_paper_id == first.get("paper_id")
+                    and item.cited_paper_id == first.get("cited_paper_id")
+                ),
                 None,
             )
             if cite is not None and cite.reference_marker and allowed("match_reference"):
@@ -339,13 +385,16 @@ class Controller:
                     "action": "match_reference",
                     "arguments": {
                         "document_id": first.get("document_id"),
-                        "reference_marker": cite.reference_marker,
+                        "paper_id": first.get("cited_paper_id"),
                     },
                     "reason": "覆盖不足：先用参考文献编号定位待处理组合",
                 }
             return {
                 "action": "locate_citation",
-                "arguments": {"document_id": first.get("document_id"), "paper_id": first.get("paper_id")},
+                "arguments": {
+                    "document_id": first.get("document_id"),
+                    "paper_id": first.get("cited_paper_id"),
+                },
                 "reason": "覆盖不足：先定位待处理组合的引用句",
             }
         exhausted = {

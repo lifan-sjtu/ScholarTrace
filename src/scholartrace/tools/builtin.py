@@ -1316,8 +1316,10 @@ class ClassifyCitationTool(_Tool):
                 target_cue = f"{surname[0]} et al., {paper.year or ''}".strip()
             break
         classify_context = self.context if mode != "rule" else SimpleNamespace(llm=None)
+        # 规则回退只看证据句本身，避免上下文中其他论文的负面词污染当前引用。
+        rule_fallback = mode == "rule" or not getattr(getattr(self.context, "llm", None), "supports_generation", False)
         types, sentiment, reason = _classify(
-            model_text,
+            quote if rule_fallback else model_text,
             classify_context,
             target_title=target_title,
             target_cue=target_cue,

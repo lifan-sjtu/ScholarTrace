@@ -220,7 +220,14 @@ def claim_problems(claims: list[Claim], evidence: list[Evidence]) -> list[str]:
         ]
         if unverified:
             problems.append(f"{claim.claim_id} 引用了未核验证据：{', '.join(unverified)}")
-        if claim.evidence_ids and not any(by_id[item].included for item in claim.evidence_ids):
+        # INSUFFICIENT 结论可以合法引用已核验但被过滤的证据，用来说明
+        # “身份已核验但没有达到正向标准”。普通待核验/正向结论仍需
+        # 至少有一条 included 证据支持。
+        if (
+            claim.verification_status is not VerificationStatus.INSUFFICIENT
+            and claim.evidence_ids
+            and not any(by_id[item].included for item in claim.evidence_ids)
+        ):
             problems.append(f"{claim.claim_id} 的证据均未纳入正向结论，结论缺乏有效支持")
         if claim.verification_status is VerificationStatus.VERIFIED and not claim.evidence_ids:
             problems.append(f"{claim.claim_id} 标记为 verified 但没有证据编号")

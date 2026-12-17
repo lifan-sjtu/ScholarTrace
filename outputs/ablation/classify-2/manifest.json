@@ -1,0 +1,36 @@
+{
+  "experiment": "classifier_ablation",
+  "created_at": "2026-12-15T14:39:38+08:00",
+  "samples": "data/evaluation/test_set_v1_samples.jsonl",
+  "variants": {
+    "C1": {
+      "code": "C1",
+      "mode": "rule",
+      "use_guards": true,
+      "use_context": false,
+      "expand_context": false,
+      "description": "规则 + 守卫"
+    },
+    "C2": {
+      "code": "C2",
+      "mode": "llm",
+      "use_guards": false,
+      "use_context": false,
+      "expand_context": false,
+      "description": "纯 LLM：无守卫、无上下文，失败不回退规则"
+    },
+    "C3": {
+      "code": "C3",
+      "mode": "llm",
+      "use_guards": true,
+      "use_context": false,
+      "expand_context": false,
+      "description": "LLM + 守卫"
+    }
+  },
+  "git_commit": "6c4f23bebe15baf52de942cf2c7d331b9cab0a52",
+  "label_source": [
+    "ai_blind_review"
+  ],
+  "notes": "AI 盲审标注，不是人工 gold；结果只用于组件行为诊断，不作为正式准确率结论。"
+}

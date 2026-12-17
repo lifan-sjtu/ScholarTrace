@@ -107,6 +107,7 @@ def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest)
     )
     store.write_json("documents.json", [item.model_dump(mode="json") for item in state.documents])
     store.write_json("evidence.json", [item.model_dump(mode="json") for item in state.evidence])
+    _write_evidence_csv(store, state.evidence)
     store.write_json(
         "scholar_verification.json", [item.model_dump(mode="json") for item in state.verifications]
     )
@@ -902,6 +903,7 @@ def run_report(args: argparse.Namespace) -> int:
         citing_titles=citing_titles,
     )
     (store.run_dir / "research_report.html").write_text(html, encoding="utf-8")
+    _write_evidence_csv(store, evidence)
     store.write_json("claims.json", [claim.model_dump(mode="json") for claim in state.claims])
     store.write_json("coverage.json", coverage.model_dump(mode="json"))
 

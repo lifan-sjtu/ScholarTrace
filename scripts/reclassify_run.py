@@ -16,11 +16,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from scholartrace.cli import _write_outputs  # noqa: E402
 from scholartrace.config import load_config  # noqa: E402
 from scholartrace.core.state import ResearchState  # noqa: E402
 from scholartrace.llm.client import from_env  # noqa: E402
 from scholartrace.llm.logged import LoggingLLM  # noqa: E402
-from scholartrace.schemas import Evidence  # noqa: E402
+from scholartrace.schemas import Evidence, RunManifest  # noqa: E402
 from scholartrace.storage.artifacts import RunStore  # noqa: E402
 from scholartrace.tools.builtin import default_registry  # noqa: E402
 from scholartrace.tools.context import ToolContext  # noqa: E402
@@ -60,7 +61,9 @@ def main() -> int:
     finally:
         context.close()
     store.save_checkpoint(state, None)
-    store.write_json("evidence.json", [item.model_dump(mode="json") for item in state.evidence])
+    # 重建所有派生产物，避免 evidence.json 已更新而 claims/coverage/HTML 仍是旧结果。
+    manifest = RunManifest.model_validate(store.read_json("run_manifest.json"))
+    _write_outputs(store, state, manifest)
     print(f"[done] {args.run_id}: {len(state.evidence)} 条证据，{changed} 条标签变化")
     return 0
 
