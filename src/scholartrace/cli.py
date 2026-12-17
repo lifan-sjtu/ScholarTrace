@@ -855,6 +855,17 @@ def run_report(args: argparse.Namespace) -> int:
     verifications = load("scholar_verification.json", ScholarVerification)
     gaps = load("gaps.json", EvidenceGap)
 
+    # 空研究结果不能被标记为成功完成。作者核验可能成功，但代表作筛选
+    # 失败或没有返回结果时，继续生成报告会制造“完成但无证据”的假象。
+    if not authors or not papers:
+        if store.exists("run_manifest.json"):
+            manifest = RunManifest.model_validate(store.read_json("run_manifest.json"))
+            manifest.status = "failed"
+            manifest.stop_reason = "insufficient_input:no_author_or_representative_papers"
+            store.write_manifest(manifest)
+        print("[ScholarTrace] 无法生成有效报告：缺少作者或代表作结果。", file=sys.stderr)
+        return 2
+
     scope = {
         "模式": config.run.mode,
         "时间范围": f"{config.run.time_range.start_year}–{config.run.time_range.end_year}",
