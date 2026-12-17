@@ -15,7 +15,7 @@ from math import ceil
 from typing import Any
 
 from ..config import Config
-from ..providers import OpenAlexClient, short_id
+from ..providers import OpenAlexClient, SemanticScholarClient, short_id
 from ..schemas import Citation, Paper, ReferenceStatus
 
 CITING_WORK_FIELDS = "id,doi,title,publication_year,cited_by_count,authorships,primary_location,type"
@@ -133,6 +133,7 @@ def collect_candidate_citations(
     *,
     config: Config,
     openalex: OpenAlexClient,
+    semantic_scholar: SemanticScholarClient | None = None,
     per_paper_limit: int | None = None,
 ) -> CitationBatch:
     limit = per_paper_limit or config.run.selection.candidates_per_paper
@@ -156,6 +157,43 @@ def collect_candidate_citations(
             per_page=min(100, max(fetch_limit, 1)),
             max_pages=max(1, ceil(fetch_limit / min(100, max(fetch_limit, 1)))),
         )
+        # Semantic Scholar provides a second citation graph. Merge it before
+        # sampling so papers missing from OpenAlex can still be discovered.
+        if semantic_scholar is not None and (paper.doi or paper.title):
+            try:
+                key = f"DOI:{paper.doi}" if paper.doi else paper.title
+                for item in semantic_scholar.paper_citations(key, limit=min(100, fetch_limit)):
+                    citing = item.get("citingPaper") if isinstance(item.get("citingPaper"), dict) else item
+                    if not citing:
+                        continue
+                    ext = citing.get("externalIds") or {}
+                    works.append({
+                        "id": f"s2:{citing.get('paperId') or ''}",
+                        "doi": ext.get("DOI"),
+                        "title": citing.get("title"),
+                        "publication_year": citing.get("year"),
+                        "cited_by_count": citing.get("citationCount") or 0,
+                        "authorships": [],
+                        "primary_location": {},
+                        "_source": "semantic_scholar",
+                    })
+            except Exception as exc:  # noqa: BLE001 - optional source
+                batch.notes.append(f"Semantic Scholar 召回失败：{type(exc).__name__}")
+
+        # DOI first, then normalized title and year. Keep the richer OpenAlex
+        # record when both sources describe the same work.
+        unique: dict[tuple[str, str], dict[str, Any]] = {}
+        for item in works:
+            doi = str(item.get("doi") or "").lower().replace("https://doi.org/", "").strip()
+            title = re.sub(r"[^a-z0-9]+", " ", str(item.get("title") or "").lower()).strip()
+            # DOI alone can represent distinct test/version records. Combine it
+            # with normalized title so cross-source duplicates collapse while
+            # genuinely different works sharing a placeholder DOI remain.
+            identity = f"doi:{doi}|title:{title}" if doi else (f"title:{title}" if title else f"id:{item.get('id') or id(item)}")
+            key = (identity, str(item.get("publication_year") or ""))
+            if key not in unique or str(item.get("id", "")).startswith("openalex:"):
+                unique[key] = item
+        works = list(unique.values())
         works = _select_citation_works(
             works,
             limit=limit,
@@ -168,7 +206,8 @@ def collect_candidate_citations(
         )
         picked = 0
         for work in works[:limit]:
-            citing_id = f"openalex:{short_id(str(work.get('id') or ''))}"
+            raw_id = str(work.get("id") or "")
+            citing_id = f"openalex:{short_id(raw_id)}" if raw_id.startswith("https://openalex.org/") or raw_id.startswith("W") else f"s2:{raw_id.removeprefix('s2:')}"
             key = (paper.paper_id, citing_id)
             if key in seen:
                 continue
@@ -178,7 +217,7 @@ def collect_candidate_citations(
                     citation_id=f"cit-{len(batch.citations) + 1:04d}",
                     cited_paper_id=paper.paper_id,
                     citing_paper_id=citing_id,
-                    source="openalex",
+                    source=str(work.get("_source") or "openalex"),
                     reference_status=ReferenceStatus.UNKNOWN,
                 )
             )

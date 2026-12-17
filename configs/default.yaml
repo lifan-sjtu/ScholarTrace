@@ -11,8 +11,8 @@ run:
   sources: [openalex, semantic_scholar, arxiv]
   selection:
     representative_papers: 3
-    candidates_per_paper: 50
-    fulltext_checks_per_paper: 15
+    candidates_per_paper: 100
+    fulltext_checks_per_paper: 20
     notable_h_index: 40
   budget:
     max_steps: 200

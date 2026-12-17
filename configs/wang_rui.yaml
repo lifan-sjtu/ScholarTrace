@@ -10,10 +10,10 @@ run:
   sources: [openalex, semantic_scholar, arxiv]
   selection:
     representative_papers: 3
-    candidates_per_paper: 50
-    fulltext_checks_per_paper: 15
+    candidates_per_paper: 100
+    fulltext_checks_per_paper: 20
     # 每篇代表作至少要有 3 篇引用论文全文、全局至少 20 篇，才允许提前结束引用分析
-    min_documents: 20
+    min_documents: 30
     min_documents_per_paper: 3
     notable_h_index: 40
     # 候选引用分层抽样：相关性 20、高被引 10、近期 10、随机 5，剩余按被引补齐。

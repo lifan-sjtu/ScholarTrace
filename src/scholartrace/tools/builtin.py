@@ -614,7 +614,13 @@ class CollectCitationsTool(_Tool):
             int(arguments.get("limit") or 0),
             ctx.config.run.selection.candidates_per_paper,
         )
-        batch = collect_candidate_citations(missing, config=ctx.config, openalex=ctx.openalex, per_paper_limit=limit)
+        batch = collect_candidate_citations(
+            missing,
+            config=ctx.config,
+            openalex=ctx.openalex,
+            semantic_scholar=ctx.semantic_scholar if "semantic_scholar" in ctx.config.run.sources else None,
+            per_paper_limit=limit,
+        )
         for work in batch.citing_works:
             ctx.works[str(work["paper_id"])] = work
         # 引用论文元数据（标题/作者/ORCID/机构）落盘，供报告、看板和身份核验回查。
