@@ -40,15 +40,15 @@ class TimeRange(_Model):
 
 class SelectionRules(_Model):
     representative_papers: int = Field(default=3, ge=1, le=20)
-    candidates_per_paper: int = Field(default=50, ge=1, le=500)
-    fulltext_checks_per_paper: int = Field(default=15, ge=1, le=200)
+    candidates_per_paper: int = Field(default=100, ge=1, le=500)
+    fulltext_checks_per_paper: int = Field(default=20, ge=1, le=200)
     # 引用论文作者 h-index 达到该值即视为“知名学者候选”，随后必须用
     # 官方页面/ORCID 雇佣记录核验头衔；阈值公开可调，不作为结论依据。
     notable_h_index: int = Field(default=40, ge=1, le=500)
     # 明确不纳入代表作的论文 ID（例如全文不可得的高被引论文），选择时跳过。
     exclude_paper_ids: list[str] = Field(default_factory=list)
     # 全文调度上限：每篇代表作最多下载多少篇全文；全局至少保留多少文档。
-    fulltext_per_paper_cap: int = Field(default=8, ge=1, le=50)
+    fulltext_per_paper_cap: int = Field(default=20, ge=1, le=50)
     min_documents: int = Field(default=12, ge=1, le=200)
     # 每篇代表作至少要有多少篇引用论文全文，才允许在引用分析阶段提前 finish。
     min_documents_per_paper: int = Field(default=3, ge=0, le=50)

@@ -44,7 +44,8 @@ def test_tools_without_context_report_unavailable() -> None:
 
 def test_classify_citation_marks_adopted_positive_as_included() -> None:
     registry = default_registry(SimpleNamespace())
-    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[_evidence()]))
+    explicit = _evidence(quote="We adopt R-GAT and improve it (Wang et al., 2020).")
+    result = registry.execute("classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[explicit]))
     assert result.ok
     patch = result.data["updates"][0]["patch"]
     assert patch["included"] is True
@@ -571,3 +572,21 @@ def test_classify_rule_mode_ignores_llm() -> None:
         assert "method_adoption" in result.data["updates"][0]["patch"]["citation_types"]
     finally:
         ctx.close()
+
+
+def test_unresolved_adoption_object_cannot_be_rescued_by_positive_word():
+    result = default_registry(SimpleNamespace()).execute(
+        "classify_citation", {"evidence_id": "ev-0001"}, _state(evidence=[_evidence()])
+    )
+    assert result.data["updates"][0]["patch"]["included"] is False
+
+
+def test_marker_range_and_unrelated_numbers():
+    from scholartrace.tools.builtin import _quote_targets_paper
+
+    assert _quote_targets_paper("See [13].", "A title", "", None, "13.")
+    assert not _quote_targets_paper("RATSQL (Wang et al., 2020a)", "A title", "Wang", 2020)
+    assert _quote_targets_paper("Wang et al. (2020)", "A title", "Wang", 2020)
+    assert _quote_targets_paper("See [11–14, 20].", "A title", "", None, "[13]")
+    assert not _quote_targets_paper("Score 13.2 [113].", "A title", "", None, "[13]")
+    assert not _quote_targets_paper("Hyper-GAT enhances performance.", "Relational Graph Attention", "", None)

@@ -70,7 +70,7 @@ class SemanticScholarClient:
         paper_id: str,
         *,
         limit: int = 100,
-        fields: str = "paperId,title,year,citationCount,externalIds,contexts",
+        fields: str = "paperId,title,year,citationCount,externalIds,authors,openAccessPdf",
     ) -> list[dict[str, Any]]:
         """引用某论文的后续论文；contexts 是该论文里引用目标论文的上下文句子。"""
         data = self._http.get_json(f"/paper/{paper_id}/citations", {"limit": limit, "fields": fields})

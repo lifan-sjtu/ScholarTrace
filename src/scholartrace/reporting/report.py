@@ -61,7 +61,8 @@ def stop_reason_summary(state: ResearchState, model_reason: str | None = None) -
     cited = {
         cite.cited_paper_id
         for cite in state.candidate_citations
-        if any(item.citation_id == cite.citation_id for item in state.evidence)
+        if any(item.citation_id == cite.citation_id and item.verification_status is VerificationStatus.VERIFIED
+               for item in state.evidence)
     }
     verified = sum(
         1 for item in state.evidence if item.verification_status is VerificationStatus.VERIFIED
@@ -82,7 +83,8 @@ def build_coverage(state: ResearchState) -> CoverageSummary:
     """覆盖率指标：全部是真实计数，分母为 0 时留空。"""
 
     candidates = len(state.candidate_citations)
-    documents = len(state.documents)
+    papers = {cite.citing_paper_id for cite in state.candidate_citations}
+    documents = len({doc.paper_id for doc in state.documents})
     evidence = len(state.evidence)
     verified = sum(1 for item in state.evidence if item.verification_status is VerificationStatus.VERIFIED)
     positive = sum(1 for item in state.evidence if item.included)
@@ -91,7 +93,8 @@ def build_coverage(state: ResearchState) -> CoverageSummary:
     cited_ids = {
         cite.cited_paper_id
         for cite in state.candidate_citations
-        if any(item.citation_id == cite.citation_id for item in state.evidence)
+        if any(item.citation_id == cite.citation_id and item.verification_status is VerificationStatus.VERIFIED
+               for item in state.evidence)
     }
     return CoverageSummary(
         metrics={
@@ -103,7 +106,8 @@ def build_coverage(state: ResearchState) -> CoverageSummary:
             "claims_total": float(claims),
             "claims_supported": float(supported),
             "papers_with_evidence": float(len(cited_ids)),
-            "fulltext_coverage": round(documents / candidates, 4) if candidates else None,
+            "unique_citing_papers": float(len(papers)),
+            "fulltext_coverage": round(documents / len(papers), 4) if papers else None,
             "evidence_per_document": round(verified / documents, 4) if documents else None,
             "positive_share": round(positive / evidence, 4) if evidence else None,
             "claim_evidence_ratio": round(supported / claims, 4) if claims else None,

@@ -308,3 +308,41 @@ def test_trim_observation_makes_pydantic_json_safe() -> None:
 
     assert json.dumps(data)  # 不再抛 TypeError
     assert data["evidence"][0]["evidence_id"] == "ev-0001"
+
+
+def test_rule_planner_does_not_revisit_first_paper_after_thirteenth_quote():
+    from scholartrace.llm.policy import HeuristicPolicy
+
+    config = _config()
+    planner = HeuristicPolicy(config)
+    controller = Controller(config=config, registry=default_registry(), llm=planner)
+    controller.decision_source = "rule"
+    state = ResearchState.model_validate({
+        "run_id": "long", "stage": "citation_analysis",
+        "representative_papers": [{"paper_id": "target", "title": "Target"}],
+        "candidate_citations": [
+            {"citation_id": f"c{i}", "citing_paper_id": f"w{i}", "cited_paper_id": "target",
+             "source": "openalex"} for i in range(17)],
+        "documents": [{"document_id": f"d{i}", "paper_id": f"w{i}", "parse_status": "parsed"}
+                      for i in range(14)],
+        "evidence": [{"evidence_id": f"e{i}", "citation_id": f"c{i}", "document_id": f"d{i}",
+                      "reason": "classified"} for i in range(13)],
+    })
+    decision = planner.decide(controller._context(state), [{"name": "locate_citation"}])
+    assert decision["arguments"]["document_id"] == "d13"
+    controller.decision_source = "llm"
+    context = controller._context(state, [{"name": "locate_citation"}])
+    assert context["recommended_action"]["arguments"]["document_id"] == "d13"
+
+
+def test_empty_research_cannot_be_completed(tmp_path):
+    from datetime import datetime
+
+    from scholartrace.cli import _write_outputs
+    from scholartrace.schemas import RunManifest
+    from scholartrace.storage.artifacts import RunStore
+
+    store = RunStore(tmp_path, "empty")
+    manifest = RunManifest(run_id="empty", created_at=datetime.now(), mode="full", status="completed")
+    _write_outputs(store, ResearchState(run_id="empty"), manifest)
+    assert store.read_json("run_manifest.json")["status"] == "failed"

@@ -247,7 +247,7 @@ def classify_quote(quote: str) -> tuple[list[CitationType], Sentiment, str]:
 #    记为 neutral 且不纳入正向结论。
 
 _TARGET_CUE = re.compile(
-    r"rgat|r-gat|sg-net|relational graph attention|"
+    r"\br-?gats?\b|\bsg-net\b|relational graph attention|"
     r"wang\s+et\s+al\.,?\s*2020[a-e]?|wang\s+and\s+(?:qian|zhang)",
     re.IGNORECASE,
 )
@@ -278,7 +278,7 @@ def ambiguous_attribution(quote: str, threshold: int = 4) -> bool:
 
 
 _METHOD_CUE = re.compile(
-    r"\brgats?\b|r-gat|\bsg-net\b|relational graph attention|syntax-guided",
+    r"\br-?gats?\b|\bsg-net\b|relational graph attention|syntax-guided",
     re.IGNORECASE,
 )
 _TITLE_STOP = {
@@ -296,13 +296,19 @@ def adoption_supported(quote: str, target_title: str = "") -> bool:
     """
 
     text = quote.lower()
-    has_rgat = bool(re.search(r"\brgats?\b|r-gat", text))
+    has_rgat = bool(re.search(r"\br-?gats?\b", text))
     # RATSQL 等工作也会使用 relational graph attention，句中出现其他模型名
     # 且没有 RGAT 专有名时，不能算作对本代表作的采用。
     if re.search(r"\bratsql\b|rat-\s*sql", text) and not has_rgat:
         return False
     if _METHOD_CUE.search(text):
-        return True
+        if not target_title:
+            return True
+        title = target_title.lower()
+        if re.search(r"\br-?gats?\b|relational graph attention", title):
+            return has_rgat or "relational graph attention" in text
+        if "sg-net" in title or "syntax-guided" in title:
+            return bool(re.search(r"\bsg-net\b|syntax-guided", text))
     if not target_title:
         return False
     words = [
@@ -310,7 +316,7 @@ def adoption_supported(quote: str, target_title: str = "") -> bool:
         for item in re.findall(r"[a-z][a-z-]{2,}", target_title.lower())
         if item not in _TITLE_STOP
     ]
-    hits = sum(1 for item in dict.fromkeys(words) if item in text)
+    hits = sum(1 for item in dict.fromkeys(words) if re.search(rf"\b{re.escape(item)}\b", text))
     # 仅靠标题词回退时要求更多实词，避免“aspect/sentiment”这类泛词
     # 把一句背景列举误判成方法采用。
     return hits >= 4

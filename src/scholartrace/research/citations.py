@@ -53,11 +53,13 @@ def slim_citing_work(work: dict[str, Any]) -> dict[str, Any]:
         )
     venue = ((work.get("primary_location") or {}).get("source") or {}).get("display_name")
     return {
-        "paper_id": f"{source}:{openalex_id}",
+        "paper_id": raw_id if source == "semantic_scholar" else f"openalex:{openalex_id}",
         "title": str(work.get("title") or "").strip(),
         "year": work.get("publication_year"),
         "doi": doi,
         "venue": venue,
+        "primary_location": {"pdf_url": (work.get("primary_location") or {}).get("pdf_url")},
+        "sources": work.get("_sources", [source]),
         "citation_count": work.get("cited_by_count"),
         "authors": authors,
     }
@@ -71,6 +73,7 @@ class CitationBatch:
     notes: list[str] = field(default_factory=list)
     source_counts: dict[str, int] = field(default_factory=dict)
     deduplicated_count: int = 0
+    stats: dict[str, dict] = field(default_factory=dict)
 
 
 _STOPWORDS = {
@@ -98,12 +101,14 @@ def _select_citation_works(
     """按策略选择候选引用；mixed 会先取相关性，再取高被引/近期/随机。"""
 
     if strategy != "mixed":
-        return works[:limit]
+        return sorted(works, key=lambda w: w.get("cited_by_count") or 0, reverse=True)[:limit]
     target_tokens = _title_tokens(target_title)
     used: set[str] = set()
     selected: list[dict[str, Any]] = []
 
     def take(items: list[dict[str, Any]], quota: int) -> None:
+        if quota <= 0:
+            return
         start_count = len(selected)
         for item in items:
             key = str(item.get("id") or item.get("paper_id") or id(item))
@@ -165,14 +170,21 @@ def collect_candidate_citations(
         works = list(openalex_works)
         # Semantic Scholar provides a second citation graph. Merge it before
         # sampling so papers missing from OpenAlex can still be discovered.
-        if semantic_scholar is not None and (paper.doi or paper.title):
+        s2_status = "disabled"
+        s2_ids = paper.external_ids.get("semantic_scholar") or []
+        if semantic_scholar is not None:
+            s2_status = "missing_identifier"
+        if semantic_scholar is not None and (paper.doi or s2_ids):
             try:
-                key = f"DOI:{paper.doi}" if paper.doi else paper.title
+                key = f"DOI:{paper.doi}" if paper.doi else s2_ids[0]
                 s2_items = semantic_scholar.paper_citations(key, limit=min(100, fetch_limit))
+                s2_status = "ok"
                 source_counts["semantic_scholar"] = len(s2_items)
                 for item in s2_items:
                     citing = item.get("citingPaper") if isinstance(item.get("citingPaper"), dict) else item
-                    if not citing:
+                    if not citing or not citing.get("paperId") or not citing.get("title"):
+                        continue
+                    if citing.get("year") and not start_year <= citing["year"] <= end_year:
                         continue
                     ext = citing.get("externalIds") or {}
                     works.append({
@@ -181,27 +193,51 @@ def collect_candidate_citations(
                         "title": citing.get("title"),
                         "publication_year": citing.get("year"),
                         "cited_by_count": citing.get("citationCount") or 0,
-                        "authorships": [],
-                        "primary_location": {},
+                        "authorships": [{"author": {"display_name": a.get("name")}} for a in citing.get("authors") or []],
+                        "primary_location": {"pdf_url": (citing.get("openAccessPdf") or {}).get("url")},
                         "_source": "semantic_scholar",
                     })
             except Exception as exc:  # noqa: BLE001 - optional source
+                s2_status = f"HTTP {exc.status}" if getattr(exc, "status", None) else type(exc).__name__
                 batch.notes.append(f"Semantic Scholar 召回失败：{type(exc).__name__}")
 
-        # DOI first, then normalized title and year. Keep the richer OpenAlex
-        # record when both sources describe the same work.
-        unique: dict[tuple[str, str], dict[str, Any]] = {}
+        # Deduplicate within each citation graph first, then across graphs.
+        unique = {}
+        aliases = {}
+        within = cross = 0
         for item in works:
-            doi = str(item.get("doi") or "").lower().replace("https://doi.org/", "").strip()
-            title = re.sub(r"[^a-z0-9]+", " ", str(item.get("title") or "").lower()).strip()
-            # DOI alone can represent distinct test/version records. Combine it
-            # with normalized title so cross-source duplicates collapse while
-            # genuinely different works sharing a placeholder DOI remain.
-            identity = f"doi:{doi}|title:{title}" if doi else (f"title:{title}" if title else f"id:{item.get('id') or id(item)}")
-            key = (identity, str(item.get("publication_year") or ""))
-            if key not in unique or str(item.get("id", "")).startswith("openalex:"):
-                unique[key] = item
-        batch.deduplicated_count += len(works) - len(unique)
+            source = item.get("_source", "openalex")
+            uid = item.get("id")
+            if not uid:
+                continue
+            doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", "", (item.get("doi") or "").lower().strip())
+            title = re.sub(r"[\W_]", "", (item.get("title") or "").casefold())
+            authors = item.get("authorships") or []
+            first = ((authors[0].get("author") or {}).get("display_name") or "") if authors else ""
+            keys = [("id", uid)]
+            if doi:
+                keys.append(("doi", doi))
+            if title and first and item.get("publication_year"):
+                keys.append(("title", title, first.casefold(), item["publication_year"]))
+            match = next((aliases[k] for k in keys if k in aliases), None)
+            if match is None:
+                match = {**item, "_sources": [source]}
+                unique[uid] = match
+            elif source in match["_sources"]:
+                within += 1
+            else:
+                cross += 1
+                match["_sources"].append(source)
+                if not (match.get("primary_location") or {}).get("pdf_url"):
+                    match["primary_location"] = item.get("primary_location") or {}
+            for alias in keys:
+                aliases.setdefault(alias, match)
+        batch.deduplicated_count += within + cross
+        batch.stats[paper.paper_id] = {
+            "raw": source_counts, "s2_status": s2_status, "within": within, "cross": cross,
+            "filtered": sum(source_counts.values()) - within - cross - len(unique),
+            "unique": len(unique),
+        }
         works = list(unique.values())
         works = _select_citation_works(
             works,
@@ -232,16 +268,17 @@ def collect_candidate_citations(
             )
             batch.citing_works.append(slim_citing_work(work))
             picked += 1
+        batch.stats[paper.paper_id]["selected"] = picked
         batch.per_paper[paper.paper_id] = picked
         for source, count in source_counts.items():
             batch.source_counts[source] = batch.source_counts.get(source, 0) + count
 
     batch.notes.append(
-        f"抽样规则：每篇代表作取被引次数最高的至多 {limit} 篇后续论文（{start_year}–{end_year}），"
+        f"抽样规则：每篇代表作按 {config.run.selection.candidate_strategy} 策略取至多 {limit} 篇后续论文（{start_year}–{end_year}），"
         "引用用途与倾向尚未核验（reference_status=unknown）。"
     )
     batch.notes.append(
         "来源统计：" + ", ".join(f"{key}={value}" for key, value in batch.source_counts.items())
-        + f"；跨源去重 {batch.deduplicated_count} 条；最终候选 {len(batch.citations)} 条。"
+        + f"；合计去重 {batch.deduplicated_count} 条；最终候选 {len(batch.citations)} 条。"
     )
     return batch

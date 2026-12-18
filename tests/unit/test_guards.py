@@ -117,3 +117,15 @@ def test_method_name_words_are_not_praise() -> None:
     assert positive_evaluation("We use the Robust Adversarial Fusion Transformer (Wang et al., 2020).", "")[0] is False
     # 真正的评价词仍应命中。
     assert positive_evaluation("RGAT (Wang et al., 2020) is effective and powerful for ABSA.", "")[0] is True
+
+
+def test_unrelated_method_and_ambiguous_adoption_are_excluded():
+    for text in [
+        "Hyper-GAT enhances representation learning with an attention module.",
+        "We improve a graph attention model with SuperGAT (Kim and Oh, 2021).",
+        "We adopt SG-Net for reading comprehension.",
+        "We adopt R-GAT (Bai et al., 2020), A (Li et al., 2021), B (Wu et al., 2022), C (Hu et al., 2023).",
+    ]:
+        result = apply_guards(text, [CitationType.METHOD_ADOPTION], Sentiment.POSITIVE, "test",
+                              section="method", target_title="Relational Graph Attention Network", verified=True)
+        assert not result.included, text

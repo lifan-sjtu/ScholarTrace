@@ -95,6 +95,13 @@ def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest)
     from .reporting.report import build_coverage, stop_reason_summary
     from .research.synthesis import ensure_claims
 
+    if not state.authors or not state.representative_papers or not state.candidate_citations:
+        manifest.status = "failed"
+        state.stop_reason = f"insufficient_input: {state.stop_reason or 'empty discovery'}"
+    elif not any(e.verification_status == "verified" for e in state.evidence) or (state.stop_reason or "").startswith(
+        ("stagnation", "no_progress", "llm_error", "budget_exhausted", "invalid_model_output")
+    ):
+        manifest.status = "failed"
     state.stop_reason = stop_reason_summary(state, state.stop_reason)
     manifest.stop_reason = state.stop_reason
     ensure_claims(state, _citing_titles(store))
@@ -177,6 +184,9 @@ def run_research(args: argparse.Namespace) -> int:
 
     run_id = args.run_id or build_run_id()
     store = RunStore(config.run.output_root, run_id)
+    if any(store.run_dir.iterdir()):
+        print(f"[ScholarTrace] 目录已有运行记录，请换用新 run_id 或 resume：{store.run_dir}", file=sys.stderr)
+        return 2
     manifest = RunManifest(
         run_id=run_id,
         created_at=datetime.now().astimezone(),
@@ -213,6 +223,8 @@ def run_research(args: argparse.Namespace) -> int:
         state = loaded.model_copy(update={"run_id": run_id, "decisions": [], "finished": False, "stop_reason": None})
         # 引用论文元数据不属于 Pydantic 集合，必须单独带到新 run，
         # 否则续跑时新定位的证据拿不到作者信息，无法触发身份核验。
+        if source.exists("recall.json"):
+            store.write_json("recall.json", source.read_json("recall.json"))
         if source.exists("citing_works.json"):
             works = source.read_json("citing_works.json") or []
             store.write_json("citing_works.json", works)
@@ -260,8 +272,8 @@ def run_research(args: argparse.Namespace) -> int:
     manifest.status = "completed"
     manifest.stop_reason = state.stop_reason
     _write_outputs(store, state, manifest)
-    print(f"[ScholarTrace] 运行 {run_id} 完成：{store.run_dir}（{state.stop_reason}）")
-    return 0
+    print(f"[ScholarTrace] 运行 {run_id} {manifest.status}：{store.run_dir}（{state.stop_reason}）")
+    return 2 if manifest.status == "failed" else 0
 
 
 def resume_run(args: argparse.Namespace) -> int:
@@ -284,7 +296,7 @@ def resume_run(args: argparse.Namespace) -> int:
         finally:
             context.close()
         print(f"[ScholarTrace] 运行 {args.run_id} 已完成（{manifest_obj.stop_reason or state.stop_reason or 'ok'}），已重新落盘报告")
-        return 0
+        return 2 if manifest_obj.status == "failed" else 0
     state.finished = False
     state.previous_stop_reason = previous_stop_reason
     manifest_obj.previous_stop_reason = previous_stop_reason
@@ -326,7 +338,7 @@ def resume_run(args: argparse.Namespace) -> int:
     manifest_obj.stop_reason = state.stop_reason
     _write_outputs(store, state, manifest_obj)
     print(f"[ScholarTrace] 恢复运行 {args.run_id} 结束：{state.stop_reason}")
-    return 0
+    return 2 if manifest_obj.status == "failed" else 0
 
 
 def dump_schemas(args: argparse.Namespace) -> int:
@@ -446,14 +458,20 @@ def run_citations(args: argparse.Namespace) -> int:
             on_request=lambda: counter.__setitem__("requests", counter["requests"] + 1),
         )
     )
+    context = build_context(config)
     try:
-        batch = collect_candidate_citations(papers, config=config, openalex=openalex, per_paper_limit=args.limit)
+        batch = collect_candidate_citations(
+            papers, config=config, openalex=openalex, per_paper_limit=args.limit,
+            semantic_scholar=context.semantic_scholar if "semantic_scholar" in config.run.sources else None,
+        )
     except ProviderError as exc:
         print(f"[ScholarTrace] 数据源错误：{exc}", file=sys.stderr)
         return 2
     finally:
         openalex.close()
+        context.close()
 
+    store.write_json("recall.json", batch.stats)
     store.write_json("candidate_citations.json", [item.model_dump(mode="json") for item in batch.citations])
     store.write_json("citing_works.json", batch.citing_works)
     store.write_json("citation_notes.json", {"notes": batch.notes, "per_paper": batch.per_paper})
@@ -467,15 +485,15 @@ def run_citations(args: argparse.Namespace) -> int:
     _log_decision(
         store,
         stage=WorkflowStage.CITATION_DISCOVERY,
-        action="search_publications",
-        reason=f"按被引次数降序、每篇上限 {args.limit} 收集候选引用，共 {len(batch.citations)} 条",
+        action="collect_citations",
+        reason=f"按 {config.run.selection.candidate_strategy}、每篇上限 {args.limit or config.run.selection.candidates_per_paper} 收集候选引用，共 {len(batch.citations)} 条",
         arguments={"per_paper_limit": args.limit, "total": len(batch.citations)},
     )
 
     total_known = sum(paper.citation_count or 0 for paper in papers)
     print(
         f"[ScholarTrace] 候选引用：{len(batch.citations)} 条"
-        f"（外部请求 {counter['requests']} 次；代表作被引合计 {total_known}）"
+        f"（OpenAlex 请求 {counter['requests']} 次；代表作被引合计 {total_known}）"
     )
     for paper in papers:
         print(f"  {paper.title[:60]}：抽样 {batch.per_paper.get(paper.paper_id, 0)} / 被引 {paper.citation_count or 0}")
@@ -573,7 +591,7 @@ def run_evidence(args: argparse.Namespace) -> int:
                     surname = tokens[-1] if tokens else None
                 needles.extend(citation_needles(paper.title, first_author_surname=surname, year=paper.year))
             try:
-                work = openalex.get_work(wid)
+                work = citing if wid.startswith("s2:") else openalex.get_work(wid.removeprefix("openalex:"))
             except ProviderError as exc:
                 notes.append(f"{citing['title'][:60]}：元数据获取失败 {exc}")
                 continue
@@ -690,7 +708,7 @@ def run_evidence(args: argparse.Namespace) -> int:
 
     print(
         f"[ScholarTrace] 全文 {len(documents)} 篇、句子证据 {len(evidence)} 条"
-        f"（外部请求 {counter['requests']} 次）"
+        f"（OpenAlex 请求 {counter['requests']} 次）"
     )
     for note in notes:
         print(f"  注：{note}")
@@ -886,7 +904,7 @@ def run_report(args: argparse.Namespace) -> int:
         verifications=verifications,
         gaps=gaps,
         finished=True,
-        stop_reason="report_generated",
+        stop_reason=store.read_json("run_manifest.json").get("stop_reason") if store.exists("run_manifest.json") else None,
     )
     citing_titles = _citing_titles(store)
     state.claims = build_claims(state, citing_titles)
@@ -917,12 +935,6 @@ def run_report(args: argparse.Namespace) -> int:
     _write_evidence_csv(store, evidence)
     store.write_json("claims.json", [claim.model_dump(mode="json") for claim in state.claims])
     store.write_json("coverage.json", coverage.model_dump(mode="json"))
-
-    if store.exists("run_manifest.json"):
-        manifest = RunManifest.model_validate(store.read_json("run_manifest.json"))
-        manifest.status = "completed"
-        manifest.stop_reason = "report_generated"
-        store.write_manifest(manifest)
 
     print(f"[ScholarTrace] 报告已生成：{store.run_dir / 'research_report.html'}")
     print(f"  结论 {len(state.claims)} 条；决策记录 {len(state.decisions)} 条；覆盖率指标：")

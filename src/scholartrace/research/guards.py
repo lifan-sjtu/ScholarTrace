@@ -104,11 +104,12 @@ def apply_guards(
         note(f"正面评价类型：{evaluation_kind}（{evaluation_cue}）", "positive_annotated")
 
     # 2) 其他守卫。
-    if switches.other and ambiguous_attribution(quote):
+    ambiguous = switches.other and ambiguous_attribution(quote)
+    if ambiguous:
         sentiment = Sentiment.NEUTRAL
         note("句中并列引用过多，无法确认评价指向本代表作，不纳入正向结论", "ambiguous_attribution")
 
-    adopted = any(item in _ADOPTION_TYPES for item in types)
+    adopted = not ambiguous and any(item in _ADOPTION_TYPES for item in types)
     if switches.other and adopted and not adoption_supported(quote, target_title):
         # 只有 “Wang et al., 2020” 这类泛指线索时，不能确认采用对象；
         # 保留分类供人工复核，但不再按“方法采用”纳入。
@@ -146,6 +147,9 @@ def apply_guards(
     included = (adopted and sentiment is not Sentiment.NEGATIVE) or (
         sentiment is Sentiment.POSITIVE and strong_positive
     )
+    if switches.other and included and not adoption_supported(quote, target_title):
+        included = False
+        note("评价对象缺乏代表作专有线索", "evaluation_unsupported")
     if included and not verified:
         # S2 citation context 等非全文证据只能作为线索，不能进入结论。
         included = False

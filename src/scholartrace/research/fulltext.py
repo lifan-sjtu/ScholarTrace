@@ -49,7 +49,7 @@ _CITATION_CUE = re.compile(
     r")"
 )
 _HEADING_START = re.compile(r"^\s*\d+(?:\.\d+)*\s")
-_METHOD_CUE = re.compile(r"\brgats?\b|r-gat|\bsg-net\b|syntax-guided", re.IGNORECASE)
+_METHOD_CUE = re.compile(r"\br-?gats?\b|\bsg-net\b|syntax-guided", re.IGNORECASE)
 
 
 def _sentence_slice(text: str, needle_at: int) -> tuple[int, int]:

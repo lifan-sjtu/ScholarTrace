@@ -24,7 +24,7 @@ def citing_work(work_id: str, cites: int) -> dict:
         "title": f"Citing {work_id}",
         "publication_year": 2023,
         "cited_by_count": cites,
-        "doi": "https://doi.org/10.1000/x",
+        "doi": "https://doi.org/10.1000/x" if work_id == "W10" else f"10.1000/{work_id}",
         "authorships": [{"author": {"id": "https://openalex.org/A9", "display_name": "Somebody"}}],
         "primary_location": {"source": {"display_name": "Venue"}},
         "type": "article",
@@ -107,3 +107,27 @@ def test_select_citation_works_mixed_quota_and_cited_default() -> None:
     assert len(ids) == 10
     assert "W0" in ids
     assert "W1" in ids  # recent
+
+
+def test_cross_source_merge_preserves_id_pdf_and_counts():
+    target = paper("W1", 3).model_copy(update={"doi": "10.1234/target"})
+
+    class S2:
+        def paper_citations(self, key, **kwargs):
+            assert key == "DOI:10.1234/target"
+            return [{"citingPaper": {"paperId": "s", "title": "Alternate edition", "year": 2022,
+                                      "externalIds": {"DOI": "10.1000/X"}}},
+                    {"citingPaper": {"paperId": "other", "title": "Other", "year": 2025,
+                                     "openAccessPdf": {"url": "https://example.org/other.pdf"}}},
+                    {"citingPaper": None}]
+
+    batch = collect_candidate_citations(
+        [target], config=load_config(DEFAULT_CONFIG_PATH), semantic_scholar=S2(),
+        openalex=FakeOpenAlex({"W1": [citing_work("W10", 3)]}),
+    )
+    assert {c.citing_paper_id for c in batch.citations} == {"openalex:W10", "s2:other"}
+    works = {w["paper_id"]: w for w in batch.citing_works}
+    assert works["openalex:W10"]["sources"] == ["openalex", "semantic_scholar"]
+    assert works["s2:other"]["primary_location"]["pdf_url"].endswith("other.pdf")
+    stats = batch.stats[target.paper_id]
+    assert (stats["filtered"], stats["cross"], stats["unique"], stats["selected"]) == (1, 1, 2, 2)

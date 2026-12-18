@@ -193,7 +193,7 @@ class Controller:
             step = self.budget.used.steps - 1
             before = self.budget.snapshot()
 
-            if self._enforce_stage_budget(state, step):
+            if self._enforce_stage_budget(state, step) or state.finished:
                 continue
             if (
                 state.stage is WorkflowStage.SCHOLAR_VERIFICATION
@@ -203,7 +203,8 @@ class Controller:
                     continue
             actions = self.registry.schemas(state.stage)
             context = self._context(state, actions)
-            self.budget.consume_llm()
+            if self.decision_source == "llm" and not force_fallback:
+                self.budget.consume_llm()
 
             source_override: str | None = None
             try:
@@ -240,6 +241,10 @@ class Controller:
 
             spec = self.registry.get(decision.action)
             if spec is not None and spec.spec.search:
+                if not self.budget.remaining()["search_calls"]:
+                    state.finished = True
+                    state.stop_reason = "budget_exhausted: search_calls"
+                    break
                 self.budget.consume_search()
 
             result = self.registry.execute(decision.action, decision.arguments, state)
@@ -298,6 +303,8 @@ class Controller:
 
         if not state.finished:
             state.stop_reason = state.stop_reason or "budget_exhausted"
+        if self.store is not None:
+            self.store.save_checkpoint(state, self.budget.snapshot())
         return state
 
     def _recommend(
@@ -306,7 +313,15 @@ class Controller:
         """用确定性策略给出下一步建议；模型优先执行，偏离时需说明理由。"""
 
         try:
-            recommendation = self._policy.decide(context, actions)
+            # The planner needs complete work queues even when the model sees a short window.
+            planner_context = context
+            if self.decision_source != "rule":
+                planner_context = {
+                    **context,
+                    "citations": [c.model_dump(mode="json") for c in state.candidate_citations],
+                    "evidence": [e.model_dump(mode="json") for e in state.evidence],
+                }
+            recommendation = self._policy.decide(planner_context, actions)
         except Exception:  # noqa: BLE001 - 建议只是辅助信息，失败不应影响主循环
             return None
         if not isinstance(recommendation, dict):
@@ -485,7 +500,7 @@ class Controller:
                     "citing_paper_id": cite.citing_paper_id,
                     "reference_marker": cite.reference_marker,
                 }
-                for cite in self._relevant_citations(state)
+                for cite in (state.candidate_citations if self.decision_source == "rule" else self._relevant_citations(state))
             ],
             "evidence": [
                 {
@@ -498,7 +513,7 @@ class Controller:
                     "notable_author_ids": item.notable_author_ids,
                     "reason": item.reason,
                 }
-                for item in state.evidence[-12:]
+                for item in (state.evidence if self.decision_source == "rule" else state.evidence[-12:])
             ],
             "verifications": [
                 {
@@ -511,6 +526,8 @@ class Controller:
             ],
             "claims": [{"claim_id": claim.claim_id, "text": claim.text} for claim in state.claims],
             "pending_pairs": pending,
+            "exhausted_downloads": [g.target_id for g in state.gaps
+                                    if g.type == GapType.FULLTEXT_UNAVAILABLE and g.status == GapStatus.EXHAUSTED],
             "exhausted_pairs": [
                 gap.target_id
                 for gap in state.gaps
@@ -688,18 +705,17 @@ class Controller:
             # 还没收集候选引用，允许因为“找不到作者/代表作”提前结束。
             return False
         selection = self.config.run.selection
-        citing_to_cited = {cite.citing_paper_id: cite.cited_paper_id for cite in state.candidate_citations}
-        docs_per_paper: dict[str, int] = {}
-        doc_papers: set[str] = set()
-        for document in state.documents:
-            doc_papers.add(document.paper_id)
-            cited_id = citing_to_cited.get(document.paper_id)
-            if cited_id:
-                docs_per_paper[cited_id] = docs_per_paper.get(cited_id, 0) + 1
+        doc_papers = {doc.paper_id for doc in state.documents}
+        docs_per_paper = {
+            paper.paper_id: len({cite.citing_paper_id for cite in state.candidate_citations
+                                 if cite.cited_paper_id == paper.paper_id and cite.citing_paper_id in doc_papers})
+            for paper in state.representative_papers
+        }
         cited_with_evidence = {
-            citing_to_cited.get(cite.citing_paper_id)
+            cite.cited_paper_id
             for cite in state.candidate_citations
-            if any(item.citation_id == cite.citation_id for item in state.evidence)
+            if any(item.citation_id == cite.citation_id and item.verification_status == "verified"
+                   for item in state.evidence)
         }
         cited_with_evidence.discard(None)
         enough_papers = len(cited_with_evidence) >= min(2, len(state.representative_papers))
@@ -866,4 +882,6 @@ def _trim_observation(data: Any, *, budget: int = 4000) -> Any:
     text = json.dumps(data, ensure_ascii=False, default=_default)
     if len(text) <= budget:
         return json.loads(text)
+    if isinstance(data, dict) and "source_counts" in data:
+        return {**data, "candidate_citations": data["candidate_citations"][:3], "truncated": True}
     return {"truncated": True, "preview": text[:budget]}

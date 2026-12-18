@@ -225,20 +225,27 @@ def _quote_targets_paper(
 ) -> bool:
     """短引本身必须带有“指向本代表作”的线索，避免把别处的句子当成证据。
 
-    可接受：参考文献标记、方法名/模型名、作者-年份、或标题中至少两个实词。
+    可接受：参考文献标记、方法名/模型名、作者-年份、或标题中至少三个完整实词。
     仅凭“translation”这类泛词命中不算。
     """
 
     text = quote.lower()
-    if marker and marker.lower() in text:
+    if marker and any(_contains_marker(g, marker) for g in re.findall(r"\[[\d,; –-]+\]", quote)):
         return True
-    marker_digits = re.findall(r"\d+", marker or "")
-    if marker_digits and all(digits in quote for digits in marker_digits):
+    if re.search(r"\br-?gats?\b|relational graph attention", title, re.I) and re.search(
+        r"\br-?gats?\b|relational graph attention", text
+    ):
         return True
-    if re.search(r"\brgats?\b|r-gat|\bsg-net\b|relational graph attention|syntax-guided", text):
+    if re.search(r"\bsg-net\b|syntax-guided", title, re.I) and re.search(r"\bsg-net\b|syntax-guided", text):
         return True
-    if surname and year and re.search(rf"\b{re.escape(surname.lower())}\b[^.]{{0,40}}{year}", text):
-        return True
+    if surname and year:
+        # A suffix such as 2020b is local to this bibliography. Without a
+        # resolved marker or explicit method name it cannot identify the work.
+        author_year = rf"\b{re.escape(surname.lower())}\b(?:\s+et\s+al\.?)?[,\s(]+{year}"
+        if re.search(author_year + r"[a-z]\b", text):
+            return False
+        if re.search(author_year + r"\b", text):
+            return True
     words = [
         item
         for item in re.findall(r"[a-z][a-z-]{2,}", title.lower())
@@ -248,7 +255,7 @@ def _quote_targets_paper(
             "based", "using", "via", "from", "by", "is", "are", "as", "at", "into",
         }
     ]
-    return sum(1 for item in dict.fromkeys(words) if item in text) >= 2
+    return sum(1 for item in dict.fromkeys(words) if re.search(rf"\b{re.escape(item)}\b", text)) >= 3
 
 
 def _mention_rank(mention: Any, tokens: list[str]) -> tuple[int, int]:
@@ -260,7 +267,7 @@ def _mention_rank(mention: Any, tokens: list[str]) -> tuple[int, int]:
     # 出现代表作专有方法名/模型名，比泛泛的“employ/use”列表更可信。
     # “relational graph attention”是方法族名称，RATSQL 等工作也会用，权重较低；
     # 句中同时出现其他模型名（如 RATSQL）时降权，避免把别的模型当成 RGAT。
-    if re.search(r"\brgats?\b|r-gat", quote, re.I):
+    if re.search(r"\br-?gats?\b", quote, re.I):
         score += 10
     elif re.search(r"relational graph attention", quote, re.I):
         score += 2
@@ -625,6 +632,8 @@ class CollectCitationsTool(_Tool):
             ctx.works[str(work["paper_id"])] = work
         # 引用论文元数据（标题/作者/ORCID/机构）落盘，供报告、看板和身份核验回查。
         if ctx.store is not None:
+            stats = ctx.store.read_json("recall.json") if ctx.store.exists("recall.json") else {}
+            ctx.store.write_json("recall.json", {**stats, **batch.stats})
             existing = []
             if ctx.store.exists("citing_works.json"):
                 existing = ctx.store.read_json("citing_works.json") or []
@@ -951,7 +960,7 @@ class MatchReferenceTool(_Tool):
                 data={
                     "match": None,
                     "gaps": [
-                        _gap(state, GapType.REFERENCE_AMBIGUOUS, paper_id, "参考文献列表中未找到匹配条目")
+                        _gap(state, GapType.REFERENCE_AMBIGUOUS, f"{document_id}|{paper_id}", "参考文献列表中未找到匹配条目")
                     ],
                 },
             )
@@ -1073,7 +1082,13 @@ class LocateCitationTool(MatchReferenceTool):
         cutoff = _reference_cutoff(pages)
         if cutoff is not None:
             mentions = [item for item in mentions if (item.page, item.start) < cutoff]
-        mentions = [item for item in mentions if not _looks_like_reference(item.quote)]
+        # Evidence stores one page. Cross-page fragments need a multi-page locator
+        # before they can be presented as verified quotes.
+        page_texts = {page.page: page.text for page in pages}
+        mentions = [
+            item for item in mentions
+            if item.quote in page_texts.get(item.page, "") and not _looks_like_reference(item.quote)
+        ]
         if mentions:
             # 同一引用可能有多处命中：优先选带评价/采用线索、且含标题词的那一句。
             mentions.sort(key=lambda item: _mention_rank(item, tokens))
@@ -1698,6 +1713,17 @@ def _has_title_signal(mention: Any, pages: list[PageText], tokens: list[str]) ->
     return sum(1 for token in tokens if token in text) >= 1
 
 
+def _contains_marker(group: str, marker: str) -> bool:
+    digits = marker.strip("[](). ")
+    if not digits.isdigit():
+        return False
+    for part in re.split("[,;]", group.strip("[]")):
+        bounds = re.fullmatch(r"\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*", part)
+        if bounds and int(bounds[1]) <= int(digits) <= int(bounds[2] or bounds[1]):
+            return True
+    return False
+
+
 def _marker_mentions(pages: list[PageText], marker: str) -> list[Any]:
     if not pages or not marker:
         return []
@@ -1709,23 +1735,7 @@ def _marker_mentions(pages: list[PageText], marker: str) -> list[Any]:
         starts.append(cursor)
         cursor += len(page.text) + 1
     combined = " ".join(page.text for page in pages)
-    digits = re.sub(r"\D", "", marker) or marker
-    number = int(digits) if digits.isdigit() else None
-    # 引用可能以 “[136, 68, 137, 138, 69]” 这类逗号组出现，需按组解析。
-    group = re.compile(r"\[\s*\d+(?:\s*[,;–-]\s*\d+)*\s*\]")
-    spans: list[tuple[int, int]] = []
-    for found_group in group.finditer(combined):
-        if found_group.group() == marker:
-            spans.append((found_group.start(), found_group.end()))
-            continue
-        if number is None:
-            continue
-        parts = re.split(r"[,;–-]", found_group.group().strip("[]"))
-        if any(part.strip().isdigit() and int(part) == number for part in parts):
-            spans.append((found_group.start(), found_group.end()))
-    if not spans and number is not None:
-        for bare in re.finditer(r"(?<![\d])" + str(number) + r"(?![\d])", combined):
-            spans.append((bare.start(), bare.end()))
+    spans = [m.span() for m in re.finditer(r"\[[\d,; –-]+\]", combined) if _contains_marker(m.group(), marker)]
     found: list[Any] = []
     for match_start, match_end in spans:
         start, end = _sentence_bounds_for(combined, match_start, match_end)

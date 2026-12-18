@@ -16,6 +16,14 @@ def _d(action: str, arguments: dict[str, Any], reason: str) -> dict[str, Any]:
     return {"action": action, "arguments": arguments, "reason": reason}
 
 
+def _coverage_counts(citations, downloaded):
+    covered: dict[str, set[str]] = {}
+    for cite in citations:
+        if cite["citing_paper_id"] in downloaded:
+            covered.setdefault(cite["cited_paper_id"], set()).add(cite["citing_paper_id"])
+    return {target: len(ids) for target, ids in covered.items()}
+
+
 class HeuristicPolicy:
     supports_generation = False
 
@@ -43,6 +51,7 @@ class HeuristicPolicy:
         last_args = last.get("arguments") or {}
 
         self._update_skip(last_action, last_args, data)
+        self._skip_papers.update(context.get("exhausted_downloads", []))
 
         # 0) 身份核验阶段：证据里出现的高影响力作者逐个核验
         if state.get("stage") == "scholar_verification":
@@ -264,12 +273,8 @@ class HeuristicPolicy:
         cited_with_evidence.discard(None)
         need_more_papers = len(cited_with_evidence) < min(2, len(papers))
         selection = self.config.run.selection
-        citing_to_cited = {cite["citing_paper_id"]: cite["cited_paper_id"] for cite in citations}
-        docs_per_paper: dict[str, int] = {}
-        for doc in documents:
-            cited = citing_to_cited.get(doc.get("paper_id"))
-            if cited:
-                docs_per_paper[cited] = docs_per_paper.get(cited, 0) + 1
+        downloaded = {doc["paper_id"] for doc in documents}
+        docs_per_paper = _coverage_counts(citations, downloaded)
         every_paper_covered = all(
             docs_per_paper.get(paper.get("paper_id"), 0) >= selection.min_documents_per_paper
             for paper in papers
@@ -313,7 +318,7 @@ class HeuristicPolicy:
 
         return _d(
             "finish",
-            {"reason": "证据链已建立：文档与证据数达到最低覆盖要求，进入结论文档阶段"},
+            {"reason": "当前阶段没有可执行的后续任务，按实际覆盖情况汇总"},
             "固定流程阶段完成",
         )
 
@@ -331,13 +336,7 @@ class HeuristicPolicy:
         excluded = set(exclude or ())
 
         downloaded = {doc.get("paper_id") for doc in documents}
-        citing_to_cited = {cite["citing_paper_id"]: cite["cited_paper_id"] for cite in citations}
-        doc_counts: dict[str, int] = {}
-        for doc in documents:
-            cited = citing_to_cited.get(doc.get("paper_id"))
-            if cited:
-                doc_counts[cited] = doc_counts.get(cited, 0) + 1
-
+        doc_counts = _coverage_counts(citations, downloaded)
         buckets: dict[str, list[str]] = {}
         for cite in citations:
             buckets.setdefault(cite["cited_paper_id"], []).append(cite["citing_paper_id"])
@@ -378,7 +377,7 @@ class HeuristicPolicy:
                 break
             _, cited, candidate = min(options)
             batch.append(candidate)
-            doc_counts[cited] = doc_counts.get(cited, 0) + 1
+            doc_counts = _coverage_counts(citations, downloaded.union(batch))
         return batch
 
     def _update_skip(self, action: str | None, args: dict[str, Any], data: dict[str, Any]) -> None:
