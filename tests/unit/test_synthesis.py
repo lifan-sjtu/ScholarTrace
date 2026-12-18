@@ -152,3 +152,13 @@ def test_claim_problems_rejects_unverified_and_unsupported() -> None:
     assert any("未核验" in item for item in problems)
     assert any("未纳入" in item for item in problems)
     assert any("没有证据编号" in item for item in problems)
+
+
+def test_coverage_without_adoption_is_valid_but_cannot_support_impact():
+    state = _state(evidence=[_evidence(included=False)])
+    claims = build_claims(state)
+    assert not claim_problems(claims, state.evidence)
+    impact = Claim(claim_id="claim-x", text="adoption", evidence_ids=["ev-0001"])
+    assert claim_problems([impact], state.evidence)
+    state.evidence[0].included = True
+    assert "明确正面评价 0 条" in build_claims(state)[1].text

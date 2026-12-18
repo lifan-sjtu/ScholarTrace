@@ -53,13 +53,14 @@ def build_claims(
     claims: list[Claim] = []
     verified = _verified(state.evidence)
 
-    def add(text: str, evidence_ids: list[str], status: VerificationStatus) -> None:
+    def add(text: str, evidence_ids: list[str], status: VerificationStatus, *, summary: bool = False) -> None:
         claims.append(
             Claim(
                 claim_id=f"claim-{len(claims) + 1:04d}",
                 text=text,
                 evidence_ids=list(dict.fromkeys(evidence_ids)),
                 verification_status=status,
+                is_coverage_summary=summary,
             )
         )
 
@@ -73,6 +74,7 @@ def build_claims(
         ),
         [item.evidence_id for item in verified],
         VerificationStatus.VERIFIED if verified else VerificationStatus.NOT_CHECKED,
+        summary=True,
     )
 
     cites = {cite.citation_id: cite for cite in state.candidate_citations}
@@ -102,7 +104,10 @@ def build_claims(
         included_adoptive = sum(
             1 for item in included if any(ctype.value in ADOPTIVE_TYPES for ctype in item.citation_types)
         )
-        positive = sum(1 for item in included if item.sentiment is Sentiment.POSITIVE)
+        positive = sum(
+            1 for item in included if item.sentiment is Sentiment.POSITIVE
+            and item.evaluation_kind in {"citer_evaluative", "comparison_positive"}
+        )
         positive_citer = sum(
             1 for item in included if item.evaluation_kind == "citer_evaluative"
         )
@@ -128,6 +133,7 @@ def build_claims(
             ),
             [item.evidence_id for item in paper_evidence],
             VerificationStatus.VERIFIED,
+            summary=True,
         )
 
     # 3) 每条“纳入正向结论”的证据单独成句，便于逐句回查
@@ -225,6 +231,7 @@ def claim_problems(claims: list[Claim], evidence: list[Evidence]) -> list[str]:
         # 至少有一条 included 证据支持。
         if (
             claim.verification_status is not VerificationStatus.INSUFFICIENT
+            and not (claim.source == "auto" and claim.is_coverage_summary)
             and claim.evidence_ids
             and not any(by_id[item].included for item in claim.evidence_ids)
         ):

@@ -71,7 +71,7 @@ _CUES: list[tuple[CitationType, tuple[str, ...]]] = [
             r"\baugment",
             r"\benhanc",
             r"\bgeneraliz",
-            r"\badapt",
+            r"\badapt(?:s|ed|ing)?\b",
             r"\bmodif",
             r"\bcombin",
             r"go beyond",

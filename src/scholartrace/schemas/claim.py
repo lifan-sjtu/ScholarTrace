@@ -13,3 +13,4 @@ class Claim(SchemaBase):
     verification_status: VerificationStatus = VerificationStatus.NOT_CHECKED
     # auto=确定性统计生成；model=Agent add_claim；human=人工复核录入
     source: str = "auto"
+    is_coverage_summary: bool = False

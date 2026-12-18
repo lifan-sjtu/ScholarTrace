@@ -129,3 +129,9 @@ def test_unrelated_method_and_ambiguous_adoption_are_excluded():
         result = apply_guards(text, [CitationType.METHOD_ADOPTION], Sentiment.POSITIVE, "test",
                               section="method", target_title="Relational Graph Attention Network", verified=True)
         assert not result.included, text
+
+
+def test_adaptive_is_not_an_extension_verb():
+    types, _, _ = classify_quote("We visualize SG-Net and our proposed Adaptive Bidirectional Attention.")
+    assert CitationType.METHOD_EXTENSION not in types
+    assert CitationType.METHOD_EXTENSION in classify_quote("We adapt SG-Net for this task.")[0]
