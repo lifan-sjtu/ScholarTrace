@@ -18,7 +18,13 @@ from typing import Any
 
 from ..llm.base import LLMError
 from ..providers.openalex import short_id
-from ..research.author_resolution import build_author, matches_institution, name_score, normalise
+from ..research.author_resolution import (
+    build_author,
+    institution_aliases,
+    matches_institution,
+    name_score,
+    resolve_author_by_id,
+)
 from ..research.citations import collect_candidate_citations
 from ..research.classify import citation_reference_count, classify_text
 from ..research.fulltext import (
@@ -43,7 +49,6 @@ from ..schemas import (
     EvidenceGap,
     GapStatus,
     GapType,
-    IdentityStatus,
     ParseStatus,
     ReferenceStatus,
     ScholarVerification,
@@ -232,11 +237,11 @@ def _quote_targets_paper(
     text = quote.lower()
     if marker and any(_contains_marker(g, marker) for g in re.findall(r"\[[\d,; –-]+\]", quote)):
         return True
-    if re.search(r"\br-?gats?\b|relational graph attention", title, re.I) and re.search(
-        r"\br-?gats?\b|relational graph attention", text
+    if re.search(r"(?<![-\w])r-?gats?\b(?![+-])|relational graph attention", title, re.I) and re.search(
+        r"(?<![-\w])r-?gats?\b(?![+-])|relational graph attention", text
     ):
         return True
-    if re.search(r"\bsg-net\b|syntax-guided", title, re.I) and re.search(r"\bsg-net\b|syntax-guided", text):
+    if re.search(r"\bsg[- ]?net\b|syntax-guided", title, re.I) and re.search(r"\bsg[- ]?net\b", text):
         return True
     if surname and year:
         # A suffix such as 2020b is local to this bibliography. Without a
@@ -267,11 +272,11 @@ def _mention_rank(mention: Any, tokens: list[str]) -> tuple[int, int]:
     # 出现代表作专有方法名/模型名，比泛泛的“employ/use”列表更可信。
     # “relational graph attention”是方法族名称，RATSQL 等工作也会用，权重较低；
     # 句中同时出现其他模型名（如 RATSQL）时降权，避免把别的模型当成 RGAT。
-    if re.search(r"\br-?gats?\b", quote, re.I):
+    if re.search(r"(?<![-\w])r-?gats?\b(?![+-])", quote, re.I):
         score += 10
     elif re.search(r"relational graph attention", quote, re.I):
         score += 2
-    if re.search(r"\bsg-net\b|syntax-guided", quote, re.I):
+    if re.search(r"\bsg[- ]?net\b|syntax-guided", quote, re.I):
         score += 8
     if re.search(r"\bratsql\b|rat-\s*sql", quote, re.I):
         score -= 6
@@ -415,10 +420,7 @@ class SearchAuthorTool(_Tool):
         ctx = self.context
         query = str(arguments.get("query") or "").strip()
         records = ctx.openalex.search_authors(query, per_page=25)
-        aliases = {normalise(item) for item in (arguments.get("affiliations") or []) if str(item).strip()}
-        target_aliases = {normalise(item) for item in ctx.config.target.affiliations if item}
-        aliases = aliases or target_aliases
-
+        aliases = institution_aliases(ctx.config.target.affiliations or arguments.get("affiliations") or [])
         candidates: list[dict[str, Any]] = []
         for record in records:
             author = build_author(record)
@@ -463,25 +465,13 @@ class VerifyAuthorTool(_Tool):
             author_id = "openalex:" + author_id
         if not author_id.startswith("openalex:"):
             return ToolResult(tool=self.spec.name, ok=False, error=f"暂不支持该作者 ID 前缀：{author_id}")
-        record = ctx.openalex.get_author(author_id.split(":", 1)[1])
-        author = build_author(record)
-        target = ctx.config.target
-
-        basis: list[str] = []
-        status = IdentityStatus.AMBIGUOUS
-        if target.orcid and author.orcid and target.orcid == author.orcid:
-            status = IdentityStatus.VERIFIED
-            basis.append(f"ORCID 与配置一致（{author.orcid}）")
-        aliases = {normalise(item) for item in target.affiliations if item}
-        if author.affiliations and matches_institution(author.affiliations, aliases):
-            basis.append(f"机构匹配（{author.affiliations[0]}）")
-            if name_score(author.name, target) >= 90 and status != IdentityStatus.VERIFIED:
-                status = IdentityStatus.VERIFIED
-                basis.append("姓名完全匹配")
-        elif not author.affiliations:
-            basis.append("记录中无机构信息")
-
-        author = author.model_copy(update={"identity_status": status})
+        resolution = resolve_author_by_id(
+            author_id, ctx.config.target, openalex=ctx.openalex, orcid=ctx.orcid
+        )
+        author = resolution.author
+        status, basis = author.identity_status, resolution.notes
+        if ctx.config.agent.strict_llm and status.value != "verified":
+            return ToolResult(tool=self.spec.name, ok=False, error="作者身份未核实，不能继续严格调查")
         return ToolResult(
             tool=self.spec.name,
             ok=True,
@@ -504,6 +494,8 @@ class SearchPublicationsTool(_Tool):
 
     def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
         author_id = str(arguments["author_id"])
+        if re.fullmatch(r"A[0-9]+", author_id):
+            author_id = "openalex:" + author_id
         works = self._load_works(author_id, state)
         summary = [
             {
@@ -560,6 +552,8 @@ class SelectPapersTool(SearchPublicationsTool):
     def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
         ctx = self.context
         author_id = str(arguments["author_id"])
+        if re.fullmatch(r"A[0-9]+", author_id):
+            author_id = "openalex:" + author_id
         works = self._load_works(author_id, state)
         exclude = [str(item) for item in (arguments.get("exclude_paper_ids") or []) if item]
         limit = int(arguments.get("limit") or ctx.config.run.selection.representative_papers)
@@ -574,7 +568,7 @@ class SelectPapersTool(SearchPublicationsTool):
         data: dict[str, Any] = {
             "representative_papers": [paper.model_dump(mode="json") for paper in papers],
         }
-        if not exclude:
+        if state.stage == WorkflowStage.REPRESENTATIVE_SELECTION:
             data["next_stage"] = WorkflowStage.CITATION_DISCOVERY.value
         else:
             # 换选/追加代表作时停留在 citation_analysis，避免阶段倒退。
@@ -585,7 +579,7 @@ class SelectPapersTool(SearchPublicationsTool):
 class CollectCitationsTool(_Tool):
     spec = ToolSpec(
         name="collect_citations",
-        description="为目标代表作收集后续引用论文（每篇按被引降序抽样），写入候选引用。",
+        description="按配置为代表作收集后续引用，严格模式一次覆盖全部代表作，省略 paper_id。",
         input_schema=_schema(
             {"paper_id": {"type": "string"}, "limit": {"type": "integer"}},
             [],
@@ -597,7 +591,7 @@ class CollectCitationsTool(_Tool):
     def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
         ctx = self.context
         papers = list(state.representative_papers)
-        if arguments.get("paper_id"):
+        if arguments.get("paper_id") and not getattr(getattr(ctx.config, "agent", None), "strict_llm", False):
             papers = [paper for paper in papers if paper.paper_id == arguments["paper_id"]]
         missing = [
             paper
@@ -627,6 +621,7 @@ class CollectCitationsTool(_Tool):
             openalex=ctx.openalex,
             semantic_scholar=ctx.semantic_scholar if "semantic_scholar" in ctx.config.run.sources else None,
             per_paper_limit=limit,
+            resolved_author=state.authors[0] if state.authors else None,
         )
         for work in batch.citing_works:
             ctx.works[str(work["paper_id"])] = work
@@ -733,6 +728,19 @@ class FindOpenVersionTool(_Tool):
                 ),
             )
 
+        if getattr(getattr(ctx.config, "agent", None), "strict_llm", False):
+            selection = ctx.config.run.selection
+            cap = min(selection.fulltext_checks_per_paper, selection.fulltext_per_paper_cap)
+            downloaded = {doc.paper_id for doc in state.documents}
+            candidates = {cite.citing_paper_id for cite in state.candidate_citations}
+            if not set(ids) <= candidates:
+                return ToolResult(tool=self.spec.name, ok=False, error="只能核查已召回的引用论文")
+            for pid in representatives:
+                linked = {c.citing_paper_id for c in state.candidate_citations if c.cited_paper_id == pid}
+                if len(linked & (downloaded | set(ids))) > cap:
+                    remaining = max(0, cap - len(linked & downloaded))
+                    return ToolResult(tool=self.spec.name, ok=False, error=f"{pid} 最多再下载 {remaining} 篇，请缩小批次")
+
         skipped: list[str] = []
         gaps: list[dict[str, Any]] = []
         s2_evidence: list[dict[str, Any]] = []
@@ -799,8 +807,8 @@ class FindOpenVersionTool(_Tool):
                 tool=self.spec.name,
                 ok=True,
                 data={
-                    "no_op": True,
-                    "message": "没有可下载的开放全文（已下载或已标记缺口）",
+                    "no_op": not (gaps or s2_evidence),
+                    "message": "本批未新增全文。documents 中的论文已下载，pending_pairs 为已下载待定位的组合。",
                     "skipped": skipped,
                     "gaps": gaps,
                     "evidence": s2_evidence,
@@ -1034,8 +1042,7 @@ class LocateCitationTool(MatchReferenceTool):
             return ToolResult(tool=self.spec.name, ok=False, error=f"未知目标论文：{paper_id}")
 
         marker = str(
-            arguments.get("reference_marker")
-            or ctx.markers.get((document_id, paper_id))
+            ctx.markers.get((document_id, paper_id))
             or next(
                 (
                     cite.reference_marker
@@ -1046,6 +1053,8 @@ class LocateCitationTool(MatchReferenceTool):
             )
             or ""
         )
+        if arguments.get("reference_marker") and arguments["reference_marker"] != marker:
+            return ToolResult(tool=self.spec.name, ok=False, error="引用编号尚未核实，请先 match_reference")
         pair = f"{document_id}|{paper_id}"
         if not marker and any(
             gap.type in {GapType.SEMANTIC_UNCLEAR, GapType.REFERENCE_AMBIGUOUS}
@@ -1156,7 +1165,7 @@ class LocateCitationTool(MatchReferenceTool):
         evidence_items: list[Evidence] = []
         for mention in selected_mentions:
             page_text = next((page.text for page in pages if page.page == mention.page), "")
-            context, (left, right) = _context_window(page_text, mention.start, mention.end)
+            context, _ = _context_window(page_text, mention.start, mention.end)
             section = detect_section_from_pdf(Path(doc.local_path), mention.page, mention.quote)
             ctx.evidence_seq += 1
             evidence_items.append(
@@ -1167,7 +1176,7 @@ class LocateCitationTool(MatchReferenceTool):
                     quote=mention.quote,
                     context=context,
                     page=mention.page,
-                    offsets=(left, right),
+                    offsets=(mention.start, mention.end),
                     section=section,
                     verification_status=VerificationStatus.VERIFIED,
                     notable_author_ids=notable_ids,
@@ -1233,7 +1242,7 @@ class ExpandContextTool(_Tool):
                     {
                         "collection": "evidence",
                         "id": evidence.evidence_id,
-                        "patch": {"context": page_text[left:right].strip(), "offsets": [left, right]},
+                        "patch": {"context": page_text[left:right].strip()},
                     }
                 ]
             },
@@ -1336,7 +1345,7 @@ class ClassifyCitationTool(_Tool):
             )
             if paper is not None:
                 target_title = f"《{paper.title}》（{paper.year or '年份未知'}）"
-                surname = (self.context.config.target.english_name or "").split()[-1:] or [""]
+                surname = paper.authors[0].name.split()[-1:] if paper.authors else [""]
                 target_cue = f"{surname[0]} et al., {paper.year or ''}".strip()
             break
         classify_context = self.context if mode != "rule" else SimpleNamespace(llm=None)
@@ -1351,6 +1360,8 @@ class ClassifyCitationTool(_Tool):
             # llm = 纯模型（失败不回退）；hybrid = 模型优先、失败回退规则（默认）。
             allow_rule_fallback=mode != "llm",
         )
+        if not types and getattr(getattr(getattr(self.context, "config", None), "agent", None), "strict_llm", False):
+            return ToolResult(tool=self.spec.name, ok=False, error=reason)
         outcome = apply_guards(
             quote,
             types,
@@ -1361,6 +1372,7 @@ class ClassifyCitationTool(_Tool):
             verified=evidence.verification_status is VerificationStatus.VERIFIED,
             switches=GuardSwitches(
                 positive=use_guards,
+                allow_upgrade=mode != "llm",
                 subject=use_guards,
                 other=use_guards,
             ),
@@ -1385,6 +1397,7 @@ class ClassifyCitationTool(_Tool):
                             "sentiment": sentiment.value,
                             "evaluation_kind": evaluation_kind if sentiment is Sentiment.POSITIVE else None,
                             "included": included,
+                            "adoption_verified": outcome.adopted and included,
                             "reason": f"{reason}（{'纳入实质性正向影响' if included else '不计入正向结论'}）",
                         },
                     }
@@ -1635,21 +1648,30 @@ def _match_reference_entry(
 
     title_tokens = {token for token in re.findall(r"[a-z0-9]{4,}", title.lower()) if token not in _STOPWORDS}
     best: tuple[float, dict[str, Any]] | None = None
+    tied = False
     for entry in entries:
         raw = entry["raw"]
         low = raw.lower()
         score = sum(1 for token in title_tokens if token in low)
         # DOI 是最强的消歧线索：同一作者同年多篇论文标题不同，DOI 不会混。
         entry_dois = re.findall(r"10\.\d{4,9}/[^\s,;\]\)]+", low)
-        if doi and any(item.rstrip(".").endswith(doi.lower().rstrip(".")) for item in entry_dois):
+        if doi and entry_dois:
+            if not any(item.rstrip(".") == doi.lower().rstrip(".") for item in entry_dois):
+                continue
             score += 1000
+        elif not title_tokens or score < min(2, len(title_tokens)):
+            # A surname and a year alone cannot identify the cited work.
+            continue
         if surname and surname.lower() in low:
             score += 2
         if year and str(year) in raw:
             score += 1
         if best is None or score > best[0]:
             best = (score, entry)
-    if best is None or best[0] < 3:
+            tied = False
+        elif score == best[0]:
+            tied = True
+    if best is None or best[0] < 3 or tied:
         return None
     entry = best[1]
     absolute = heading.end() + entry["offset"]
@@ -1710,7 +1732,10 @@ def _has_title_signal(mention: Any, pages: list[PageText], tokens: list[str]) ->
     if page is not None:
         window = page.text[max(0, mention.start - 350) : mention.end + 350]
     text = (mention.quote + " " + window).lower()
-    return sum(1 for token in tokens if token in text) >= 1
+    return any(token in text or token.replace("-", "") in text for token in tokens) or bool(
+        re.search(r"(?<![-\w])r-?gats?\b(?![+-])", mention.quote, re.I)
+        and {"relational", "attention"}.issubset(tokens)
+    )
 
 
 def _contains_marker(group: str, marker: str) -> bool:

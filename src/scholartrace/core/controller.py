@@ -202,13 +202,15 @@ class Controller:
                 if self._advance_stage(state, step, "没有待核验的知名引用者，进入结论合成阶段"):
                     continue
             actions = self.registry.schemas(state.stage)
+            if self.config.agent.strict_llm:
+                actions = self._available_actions(state, actions)
             context = self._context(state, actions)
-            if self.decision_source == "llm" and not force_fallback:
+            if self.decision_source == "llm" and (not force_fallback or self.config.agent.strict_llm):
                 self.budget.consume_llm()
 
             source_override: str | None = None
             try:
-                if force_fallback:
+                if force_fallback and not self.config.agent.strict_llm:
                     # 模型连续失败：改用控制器的确定性建议推进一步（日志标 system），
                     # 避免整个运行因为几次无效输出而中止。
                     raw = self._recommend(state, actions, context)
@@ -232,6 +234,7 @@ class Controller:
                 state.stop_reason = f"llm_error: {exc}"
                 break
             except InvalidDecision as exc:
+                self._last_observation = {"ok": False, "error": str(exc), "data": {}}
                 failures += 1
                 self.budget.record_retry()
                 if failures >= self.config.run.budget.max_retries:
@@ -292,7 +295,7 @@ class Controller:
             else:
                 failures += 1
                 if failures >= self.config.run.budget.max_retries:
-                    if fallback_streak >= 20:
+                    if self.config.agent.strict_llm or fallback_streak >= 20:
                         state.finished = True
                         state.stop_reason = f"no_progress: {result.error or decision.action}"
                     else:
@@ -306,6 +309,26 @@ class Controller:
         if self.store is not None:
             self.store.save_checkpoint(state, self.budget.snapshot())
         return state
+
+    def _available_actions(self, state, actions):
+        """Mask redundant operations while downloaded evidence is still being processed."""
+        blocked = set()
+        if state.pending_pairs() or any(not e.reason for e in state.evidence):
+            blocked.update({"find_open_version", "finish"})
+        if not state.pending_pairs():
+            blocked.update({"locate_citation", "match_reference"})
+        if not any(not e.reason for e in state.evidence):
+            blocked.add("classify_citation")
+        if not self._pending_verifications(state):
+            blocked.add("verify_scholar")
+        else:
+            blocked.add("finish")
+        if state.representative_papers and all(
+            any(c.cited_paper_id == p.paper_id for c in state.candidate_citations)
+            for p in state.representative_papers
+        ):
+            blocked.add("collect_citations")
+        return [a for a in actions if a["name"] not in blocked]
 
     def _recommend(
         self, state: ResearchState, actions: list[dict[str, Any]], context: dict[str, Any]
@@ -499,6 +522,8 @@ class Controller:
                     "cited_paper_id": cite.cited_paper_id,
                     "citing_paper_id": cite.citing_paper_id,
                     "reference_marker": cite.reference_marker,
+                    "team_relation": cite.team_relation,
+                    "title": cite.citing_title[:125],
                 }
                 for cite in (state.candidate_citations if self.decision_source == "rule" else self._relevant_citations(state))
             ],
@@ -512,8 +537,9 @@ class Controller:
                     "included": item.included,
                     "notable_author_ids": item.notable_author_ids,
                     "reason": item.reason,
+                    "quote": (item.quote or "")[:350],
                 }
-                for item in (state.evidence if self.decision_source == "rule" else state.evidence[-12:])
+                for item in (state.evidence if self.decision_source == "rule" else ([e for e in state.evidence if not e.reason][:12] + [e for e in state.evidence if e.reason][-4:]))
             ],
             "verifications": [
                 {
@@ -536,7 +562,7 @@ class Controller:
             ],
             "last_observation": self._last_observation,
             "last_decision": self._last_decision,
-            "next_step_hint": self._next_step_hint(),
+            "next_step_hint": "" if self.config.agent.strict_llm else self._next_step_hint(),
         }
         # 借鉴 paper-qa 的 EnvironmentState.status：每步给一行确定计数，便于模型判断“还差多少”。
         open_gaps = sum(1 for gap in state.gaps if gap.status == GapStatus.OPEN)
@@ -547,7 +573,22 @@ class Controller:
             f"evidence={len(state.evidence)} | classified={classified} | "
             f"claims={len(state.claims)} | open_gaps={open_gaps}"
         )
-        if actions is not None:
+        if self.config.agent.strict_llm:
+            context.pop("next_step_hint", None)
+            downloaded = {doc.paper_id for doc in state.documents}
+            selection = self.config.run.selection
+            cap = min(selection.fulltext_checks_per_paper, selection.fulltext_per_paper_cap)
+            full = set()
+            for paper in context["papers"]:
+                paper["remaining_downloads"] = max(0, cap - paper["document_count"])
+                if not paper["remaining_downloads"]:
+                    full.add(paper["paper_id"])
+            context["citations"] = [c for c in context["citations"]
+                                    if c["citing_paper_id"] not in downloaded and c["cited_paper_id"] not in full]
+            context["pending_verifications"] = self._pending_verifications(state)
+            context["candidate_snapshot"] = self.config.agent.candidate_snapshot
+            context["selection"] = self.config.run.selection.model_dump()
+        elif actions is not None:
             context["recommended_action"] = self._recommend(state, actions, context)
         return context
 
@@ -581,13 +622,18 @@ class Controller:
         for cite in state.candidate_citations:
             buckets.setdefault(cite.cited_paper_id, []).append(cite)
 
-        selected: list[Any] = []
+        exhausted = {g.target_id for g in state.gaps
+                     if g.type == GapType.FULLTEXT_UNAVAILABLE and g.status == GapStatus.EXHAUSTED}
+        ranked = []
         for items in buckets.values():
+            items = [i for i in items if i.citing_paper_id not in exhausted]
             prioritized = [item for item in items if related(item)] + [
                 item for item in items if not related(item)
             ]
-            selected.extend(prioritized[:per_paper])
-        return selected[:60]
+            ranked.extend(enumerate(prioritized[:per_paper]))
+        # Interleave targets so a short context still shows candidates from each paper.
+        return [c for _, c in sorted(ranked, key=lambda pair: pair[0])[:60]]
+
     def _next_step_hint(self) -> str:
         """针对常见停滞给出确定性提示，避免模型重复同一次成功调用。"""
 
@@ -660,6 +706,8 @@ class Controller:
         spec = self.registry.get(action)
         if spec is None:
             raise InvalidDecision(f"未知工具：{action}")
+        if self.config.agent.strict_llm and not self._available_actions(state, [{"name": action}]):
+            raise InvalidDecision(f"当前没有适用该工具的任务：{action}")
         if state.stage not in spec.spec.stages:
             raise InvalidDecision(f"阶段 {state.stage.value} 不允许工具 {action}")
 
@@ -746,6 +794,8 @@ class Controller:
             and cite.cited_paper_id not in low_yield
             and docs_per_paper.get(cite.cited_paper_id, 0) < per_paper_cap
         ]
+        if self.config.agent.strict_llm and (state.pending_pairs() or any(not e.reason for e in state.evidence)):
+            return True
         exhausted = not unattempted and not state.pending_pairs()
         return not (enough or exhausted)
 

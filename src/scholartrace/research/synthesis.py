@@ -101,9 +101,7 @@ def build_claims(
             1 for item in paper_evidence if any(ctype.value in ADOPTIVE_TYPES for ctype in item.citation_types)
         )
         included = [item for item in paper_evidence if item.included]
-        included_adoptive = sum(
-            1 for item in included if any(ctype.value in ADOPTIVE_TYPES for ctype in item.citation_types)
-        )
+        included_adoptive = sum(item.adoption_verified for item in included)
         positive = sum(
             1 for item in included if item.sentiment is Sentiment.POSITIVE
             and item.evaluation_kind in {"citer_evaluative", "comparison_positive"}
@@ -136,18 +134,22 @@ def build_claims(
             summary=True,
         )
 
+    relations = {c.citation_id: c.team_relation for c in state.candidate_citations}
     # 3) 每条“纳入正向结论”的证据单独成句，便于逐句回查
     for item in verified:
         if not item.included:
             continue
         types = "、".join(ctype.value for ctype in item.citation_types) or "用途未知"
+        if not item.adoption_verified and any(t.value in ADOPTIVE_TYPES for t in item.citation_types):
+            types = "评价（采用关系未确认）"
+        relation = TEAM_LABELS[relations.get(item.citation_id, "unknown")]
         quote = item.quote.strip().replace("\n", " ")
         if len(quote) > MAX_QUOTE:
             quote = quote[:MAX_QUOTE] + "…"
         location = f"第 {item.page} 页" if item.page else "位置未知"
         add(
             (
-                f"{_citing_label(state, item, titles)}在正文（{location}）以「{types}」方式引用代表作："
+                f"{_citing_label(state, item, titles)}（{relation}）在正文（{location}）以「{types}」方式引用代表作："
                 f"『{quote}』"
             ),
             [item.evidence_id],
@@ -256,3 +258,32 @@ def ensure_claims(state: ResearchState, citing_titles: dict[str, str] | None = N
         item.claim_id = f"claim-{index:04d}"
     state.claims = auto + preserved
     return state.claims
+
+
+TEAM_LABELS = {
+    "target_author": "目标作者参与",
+    "shared_author": "有共同作者",
+    "unknown": "署名关系待核",
+    "disjoint": "未发现共同署名",
+}
+
+
+def team_audit(state):
+    """Count distinct edges and citing papers separately from the number of excerpts."""
+    result = {}
+    for relation, label in TEAM_LABELS.items():
+        edges = {c.citation_id: c.citing_paper_id for c in state.candidate_citations
+                 if c.team_relation == relation}
+        verified = [e for e in state.evidence if e.citation_id in edges
+                    and e.verification_status == VerificationStatus.VERIFIED]
+        adopted = [e for e in verified if e.included and e.adoption_verified]
+        result[relation] = {
+            "label": label,
+            "candidate_edges": len(edges),
+            "verified_edges": len({e.citation_id for e in verified}),
+            "verified_quotes": len(verified),
+            "adoption_edges": len({e.citation_id for e in adopted}),
+            "adoption_papers": sorted({edges[e.citation_id] for e in adopted}),
+            "adoption_evidence": [e.evidence_id for e in adopted],
+        }
+    return result

@@ -30,9 +30,6 @@ def paper_from_openalex(work: dict[str, Any], *, author_id: str | None = None) -
             continue
         person_id = person.get("id")
         ref_author_id = f"openalex:{short_id(str(person_id))}" if person_id else None
-        if author_id and ref_author_id and ref_author_id != author_id:
-            # 非目标作者仍保留姓名，供后续消歧；但不把无关 ID 混进目标作者链。
-            ref_author_id = None
         authors.append(AuthorRef(author_id=ref_author_id, name=name))
 
     external_ids: dict[str, list[str]] = {"openalex": [openalex_id]}
@@ -46,6 +43,7 @@ def paper_from_openalex(work: dict[str, Any], *, author_id: str | None = None) -
         paper_id=f"openalex:{openalex_id}",
         title=str(work.get("title") or "").strip(),
         authors=authors,
+        incomplete_byline=len(authors) != len(work.get("authorships") or []),
         year=work.get("publication_year"),
         doi=doi,
         external_ids=external_ids,

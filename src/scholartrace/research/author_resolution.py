@@ -45,7 +45,7 @@ def normalise(text: str) -> str:
 def institution_aliases(affiliations: list[str]) -> set[str]:
     aliases: set[str] = set()
     for affiliation in affiliations:
-        for alias in KNOWN_INSTITUTIONS.get(affiliation, (affiliation,)):
+        for alias in (affiliation, *KNOWN_INSTITUTIONS.get(affiliation, ())):
             normalised = normalise(alias)
             if normalised:
                 aliases.add(normalised)
@@ -53,12 +53,16 @@ def institution_aliases(affiliations: list[str]) -> set[str]:
 
 
 def matches_institution(names: list[str], aliases: set[str]) -> bool:
-    return any(alias in normalise(name) for name in names if name for alias in aliases)
+    return any(f" {alias} " in f" {normalise(name)} " for name in names if name for alias in aliases)
 
 
 def record_institutions(record: dict[str, Any]) -> list[str]:
     names = [(inst or {}).get("display_name") or "" for inst in record.get("last_known_institutions") or []]
-    names += [str(name) for name in record.get("affiliations") or []]
+    for item in record.get("affiliations") or []:
+        if isinstance(item, dict):
+            names.append((item.get("institution") or {}).get("display_name") or "")
+        elif isinstance(item, str):
+            names.append(item)
     return [name for name in names if name]
 
 
@@ -92,7 +96,7 @@ def name_score(display_name: str, target: TargetProfile) -> float:
             continue
         if display == wanted:
             best = max(best, 100.0)
-        elif set(wanted.split()) <= set(display.split()):
+        elif sorted(wanted.split()) == sorted(display.split()):
             # 支持 "Wang Rui" 这类中文姓名的英文倒序写法
             best = max(best, 70.0)
     return best
@@ -178,9 +182,21 @@ def resolve_author_by_id(
     orcid: OrcidClient | None = None,
 ) -> Resolution:
     """按人工指定的 OpenAlex ID 解析作者；仍用 ORCID 任职单位做二次核验。"""
+    openalex_id = short_id(openalex_id.removeprefix("openalex:"))
     record = openalex.get_author(openalex_id)
     author = build_author(record)
+    if author.author_id != f"openalex:{openalex_id}" or (
+        target.openalex_id and short_id(target.openalex_id.removeprefix("openalex:")) != openalex_id
+    ):
+        raise AuthorResolutionError("OpenAlex ID 与目标或返回记录不符")
+    if name_score(author.name, target) < MIN_NAME_SCORE:
+        raise AuthorResolutionError("作者姓名与目标不符")
+    if target.orcid and author.orcid != short_id(target.orcid):
+        raise AuthorResolutionError("ORCID 缺失或与指定标识冲突")
     notes = [f"按指定 OpenAlex ID 解析：{author.author_id}"]
+    matches = [name for name in author.affiliations if matches_institution([name], institution_aliases(target.affiliations))]
+    if matches:
+        notes.append(f"OpenAlex 机构匹配 {matches[0]}")
 
     status = IdentityStatus.AMBIGUOUS
     if orcid is not None:
@@ -190,6 +206,8 @@ def resolve_author_by_id(
                 notes.append("ORCID 任职单位与目标机构一致")
         except Exception as exc:  # noqa: BLE001 - 核验失败不能中断解析
             notes.append(f"ORCID 核验失败：{type(exc).__name__}")
+    if status == IdentityStatus.VERIFIED:
+        author.sources.append(f"https://orcid.org/{author.orcid}")
     candidate = Candidate(author, 100.0, ("人工指定",))
     return Resolution(_with_status(author, status), [candidate], notes)
 
@@ -202,10 +220,14 @@ def resolve_author(
 ) -> Resolution:
     notes: list[str] = []
 
+    if target.openalex_id:
+        return resolve_author_by_id(target.openalex_id, target, openalex=openalex, orcid=orcid)
+
     # 0) 配置里直接给了 ORCID：这是最强线索，先用它反查 OpenAlex 记录。
     if target.orcid:
         records = openalex.find_author_by_orcid(target.orcid)
-        if records:
+        records = [r for r in records if build_author(r).orcid == short_id(target.orcid)]
+        if len(records) == 1:
             author = build_author(records[0])
             if name_score(author.name, target) >= MIN_NAME_SCORE:
                 status = IdentityStatus.AMBIGUOUS
@@ -217,7 +239,7 @@ def resolve_author(
                     except Exception as exc:  # noqa: BLE001 - 核验失败不能中断消歧
                         notes.append(f"ORCID 核验失败：{type(exc).__name__}")
                 return Resolution(_with_status(author, status), [], notes)
-        notes.append(f"OpenAlex 未找到 ORCID {target.orcid} 对应记录，退回姓名检索")
+        raise AuthorResolutionError("指定 ORCID 未唯一匹配目标姓名，需人工复核")
 
     query = target.english_name or target.name
     if not query:

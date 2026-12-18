@@ -31,6 +31,7 @@ class Evidence(SchemaBase):
     verification_status: VerificationStatus = VerificationStatus.NOT_CHECKED
     notable_author_ids: list[str] = Field(default_factory=list)
     included: bool = False
+    adoption_verified: bool = False
     reason: str | None = None
 
     @field_validator("offsets")

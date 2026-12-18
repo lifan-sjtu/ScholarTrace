@@ -24,6 +24,7 @@ class Paper(SchemaBase):
     paper_id: NonEmptyStr
     title: NonEmptyStr
     authors: list[AuthorRef] = Field(default_factory=list)
+    incomplete_byline: bool = False
     year: int | None = None
     doi: str | None = None
     external_ids: dict[str, list[str]] = Field(default_factory=dict)

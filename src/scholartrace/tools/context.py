@@ -13,6 +13,7 @@ from typing import Any
 from ..config import Config
 from ..providers.arxiv import ArxivClient
 from ..providers.openalex import OpenAlexClient, short_id
+from ..providers.orcid import OrcidClient
 from ..providers.semantic_scholar import SemanticScholarClient
 from ..providers.unpaywall import UnpaywallClient
 from ..storage.artifacts import RunStore
@@ -36,6 +37,7 @@ class ToolContext:
         self.semantic_scholar = semantic_scholar
         self.unpaywall = unpaywall or UnpaywallClient()
         self.arxiv = ArxivClient()
+        self.orcid = OrcidClient()
         self.pdf_dir = pdf_dir or Path("data/pdfs")
         # 可选：接模型后 classify_citation 用 LLM 判定用途/倾向（失败回退规则）。
         self.llm = llm
@@ -98,6 +100,6 @@ class ToolContext:
         return summary
 
     def close(self) -> None:
-        for client in (self.openalex, self.semantic_scholar, self.unpaywall):
+        for client in (self.openalex, self.semantic_scholar, self.unpaywall, self.orcid):
             if client is not None:
                 client.close()

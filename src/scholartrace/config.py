@@ -129,6 +129,8 @@ class ClassificationSettings(_Model):
 class AgentSettings(_Model):
     """规划器模式；rule 不得偷偷调用 LLM 规划。"""
 
+    strict_llm: bool = False
+    candidate_snapshot: str | None = None
     planning_mode: Literal["rule", "llm"] = "llm"
 
 

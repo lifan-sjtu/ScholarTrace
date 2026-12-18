@@ -1,0 +1,57 @@
+run:
+  mode: full
+  output_root: outputs/runs
+  time_range:
+    start_year: 2015
+    end_year: 2026
+  sources:
+  - openalex
+  - semantic_scholar
+  - arxiv
+  selection:
+    representative_papers: 2
+    candidates_per_paper: 30
+    fulltext_checks_per_paper: 3
+    min_documents: 4
+    min_documents_per_paper: 2
+    notable_h_index: 40
+    candidate_strategy: mixed
+    candidate_relevance: 12
+    candidate_cited: 8
+    candidate_recent: 6
+    candidate_random: 4
+    exclude_paper_ids:
+    - openalex:W4392616472
+    fulltext_per_paper_cap: 3
+  budget:
+    max_steps: 65
+    max_llm_calls: 600
+    max_search_calls: 700
+    max_retries: 3
+  stage_limits:
+    fulltext_acquisition: 90
+    citation_analysis: 48
+    scholar_verification: 15
+target:
+  name: 王瑞
+  english_name: Rui Wang
+  affiliations:
+  - 上海交通大学
+  homepage: null
+  orcid: null
+  openalex_id: A5100431149
+  external_ids: {}
+  research_direction: null
+  notable_citers: []
+llm:
+  model: null
+  base_url: null
+  temperature: 0.0
+  max_output_tokens: null
+agent:
+  planning_mode: llm
+  strict_llm: true
+classification:
+  mode: llm
+  use_guards: true
+  use_context: true

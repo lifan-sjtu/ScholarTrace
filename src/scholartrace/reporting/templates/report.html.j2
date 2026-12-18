@@ -48,7 +48,7 @@
 <table>
   {% for name, value in scope.items() %}<tr><th>{{ name }}</th><td>{{ value }}</td></tr>{% endfor %}
 </table>
-<p class="meta">代表作按被引次数降序选取；候选引用按 OpenAlex 返回顺序抽样（每篇不超过配置上限）；全文核查数量受下载可得性限制。筛选规则与覆盖统计一并公开，未覆盖的引用不计入结论。</p>
+<p class="meta">代表作按被引次数降序选取；候选引用按配置策略抽样（每篇不超过配置上限）；全文核查数量受下载可得性限制。筛选规则与覆盖统计一并公开，未覆盖的引用不计入结论。</p>
 {% else %}
 <p class="empty">未记录筛选范围。</p>
 {% endif %}
@@ -93,9 +93,10 @@
 {% endif %}
 
 <h2>4. 证据明细（仅列已核验）</h2>
+<p>按每一对论文的作者标识核对署名。未发现共同署名不能证明团队之间没有合作。署名不完整或存在同名疑点时保留待核。正面评价不等同于采用。</p>
 {% if verified %}
 <table>
-  <thead><tr><th>证据编号</th><th>被引代表作</th><th>引用文献</th><th>位置</th><th>章节</th><th>倾向</th><th>评价类型</th><th>引用用途</th><th>纳入</th><th>来源/版本</th><th>原文短引</th></tr></thead>
+  <thead><tr><th>证据编号</th><th>被引代表作</th><th>引用文献</th><th>署名关系</th><th>采用已确认</th><th>位置</th><th>章节</th><th>倾向</th><th>评价类型</th><th>引用用途</th><th>纳入</th><th>来源/版本</th><th>原文短引</th></tr></thead>
   <tbody>
   {% for item in verified %}
     {% set cit = citations_by_id.get(item.citation_id) %}
@@ -104,6 +105,8 @@
       <td>{{ item.evidence_id }}</td>
       <td>{{ cit.cited_paper_id if cit else "—" }}</td>
       <td>{{ citing_titles.get(cit.citing_paper_id, cit.citing_paper_id) if cit else "—" }}</td>
+      <td>{{ {"disjoint":"未发现共同署名","shared_author":"有共同作者","target_author":"目标作者参与"}.get(cit.team_relation if cit else "", "署名关系待核") }}</td>
+      <td>{{ "是" if item.adoption_verified else "否" }}</td>
       <td>{% if item.page %}p.{{ item.page }}{% elif item.offsets %}offset {{ item.offsets[0] }}–{{ item.offsets[1] }}{% else %}—{% endif %}</td>
       <td>{{ item.section or "—" }}</td>
       <td>{{ item.sentiment.value }}</td>
@@ -111,7 +114,7 @@
       <td>{{ item.citation_types | map(attribute="value") | join("、") or "—" }}</td>
       <td>{{ "是" if item.included else "否" }}</td>
       <td>{% if doc %}<code>{{ doc.version }}</code> · {{ doc.url[:90] }}<br>sha256:{{ doc.sha256[:12] }}…{% else %}—{% endif %}</td>
-      <td><blockquote>{{ item.quote }}</blockquote></td>
+      <td><blockquote>{{ item.quote }}</blockquote>{{ item.reason or "" }}</td>
     </tr>
   {% endfor %}
   </tbody>

@@ -112,3 +112,22 @@ def test_resolve_author_by_id_verifies_with_orcid() -> None:
     )
     assert resolution.author.author_id == "openalex:A5100431149"
     assert resolution.author.identity_status is IdentityStatus.VERIFIED
+
+
+def test_explicit_identity_never_falls_back_to_namesake():
+    profile = target()
+    profile.openalex_id = "A5100431149"
+    profile.orcid = "0000-0002-5063-5691"
+    with pytest.raises(AuthorResolutionError):
+        resolve_author(profile, openalex=FakeOpenAlex(RECORDS), orcid=FakeOrcid())
+    profile.openalex_id = None
+    with pytest.raises(AuthorResolutionError):
+        resolve_author(profile, openalex=FakeOpenAlex(RECORDS[1:]))
+    assert name_score("Rui Ming Wang", profile) == 0
+
+
+def test_configured_id_cannot_be_overridden_by_agent():
+    profile = target()
+    profile.openalex_id = "A5100431149"
+    with pytest.raises(AuthorResolutionError):
+        resolve_author_by_id("A5050430253", profile, openalex=FakeOpenAlex(RECORDS))

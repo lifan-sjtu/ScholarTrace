@@ -261,3 +261,7 @@ D:\software\anaconda3\envs\py311\python.exe scripts\doctor.py
 | PyCharm 里 `import scholartrace` 标红但测试能过 | src 布局未被索引 | 右键 `src` → Mark Directory as → Sources Root；或删缓存重启 |
 | `research` 退出码 2，`stop_reason` 说缺 LLM_* | 没有 `.env` 或 key 未填 | 复制 `.env.example` 为 `.env`；或加 `--policy rule` 走离线基线 |
 | 429 Too Many Requests | SJTU 网关 10 次/分钟 | 客户端已按 `Retry-After` 退避；不要同时开两个 run |
+
+## 严格 LLM Agent
+
+参见[运行命令、真实测试与归因复核结果](docs/strict_llm_run.md)。

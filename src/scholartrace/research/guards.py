@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from ..schemas import CitationType, Sentiment
@@ -47,6 +48,7 @@ class GuardSwitches:
     positive: bool = True
     subject: bool = True
     other: bool = True
+    allow_upgrade: bool = True
 
 
 @dataclass
@@ -95,7 +97,7 @@ def apply_guards(
     elif sentiment is Sentiment.POSITIVE and not positive:
         # 模型判定正面、规则没有可审计的评价词：保留模型判断，但不作为“强正面”纳入。
         note("模型判定正面，规则未找到可审计评价词（保留标签，不单独纳入）", "positive_model_only")
-    elif positive and sentiment in {Sentiment.NEUTRAL, Sentiment.UNKNOWN}:
+    elif switches.allow_upgrade and positive and sentiment in {Sentiment.NEUTRAL, Sentiment.UNKNOWN}:
         # 规则发现明确评价词但模型给了 neutral/unknown：以可审计的词表证据为准。
         # 模型给 negative/mixed 时不升级，避免把批评句改成正面。
         sentiment = Sentiment.POSITIVE
@@ -121,6 +123,21 @@ def apply_guards(
         # 但仍要过下面的主语判断。
         adopted = False
         note("句子仅描述方法，未出现采用/应用/扩展动词", "no_adoption_verb")
+
+    if switches.other and adopted and adoption_verb_present(quote):
+        clauses = re.split(
+            r";|[.!?]\s+(?=[A-Z])|\b(?i:whereas|while|unlike|but|compared (?:to|with)|"
+            r"in contrast to|outperform\w*|over (?:the )?(?:baseline )?|against)\b", quote
+        )
+        if not any(
+            adoption_supported(part, target_title) and adoption_verb_present(part)
+            and not re.search(r"\b(?:not|never|without|instead of|rather than)\b.{0,55}"
+                              r"\b(?:use|using|adopt|extend|apply|employ|build)\w*", part, re.I)
+            and not re.search(r"\bas (?:a |the )?(?:baseline|comparison)\b", part, re.I)
+            for part in clauses
+        ):
+            adopted = False
+            note("采用动作与代表作不在同一分句，或仅作比较、否定采用", "object_mismatch")
 
     # 3) 动作主语判断。
     role = agent_role(quote, target_title)

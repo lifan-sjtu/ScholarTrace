@@ -49,7 +49,7 @@ _CITATION_CUE = re.compile(
     r")"
 )
 _HEADING_START = re.compile(r"^\s*\d+(?:\.\d+)*\s")
-_METHOD_CUE = re.compile(r"\br-?gats?\b|\bsg-net\b|syntax-guided", re.IGNORECASE)
+_METHOD_CUE = re.compile(r"\br-?gats?\b|\bsg[- ]?net\b|syntax-guided", re.IGNORECASE)
 
 
 def _sentence_slice(text: str, needle_at: int) -> tuple[int, int]:
@@ -155,7 +155,8 @@ def _normalise_text(text: str) -> str:
 
 
 def _protect(text: str) -> str:
-    return _ABBREVIATIONS.sub(lambda m: m.group(1) + _SENTINEL, text)
+    text = re.sub(r"(?<=\d)\.(?=\d)", _SENTINEL, text)
+    return _ABBREVIATIONS.sub(lambda m: m.group().replace(".", _SENTINEL), text)
 
 
 def split_sentences(text: str) -> list[str]:
@@ -197,6 +198,8 @@ def citation_needles(title: str, *, first_author_surname: str | None = None, yea
         if ":" in title:
             prefix, rest = title.split(":", 1)
             needles.append(prefix.strip())
+            if re.fullmatch(r"[A-Za-z]{1,8}-[A-Za-z]{2,8}", prefix.strip()):
+                needles.append(prefix.strip().replace("-", ""))
             # 冒号后的副标题也可能被正文单独引用（如 SG-Net 的
             # “Syntax-Guided ...”），只加冒号前缀会漏掉这类句子。
             needles.append(rest.strip())
@@ -230,7 +233,7 @@ def _sentence_bounds(text: str, position: int, length: int) -> tuple[int, int]:
     """返回包含 [position, position+length) 的句子在 text 中的起止。"""
     start = max(0, position - 2_000)
     end = min(len(text), position + length + 2_000)
-    window = _protect(text)[start:end]
+    window = _protect(text[start:end])
     rel = position - start
 
     left = 0
@@ -383,7 +386,14 @@ def find_mentions(
             segment = _protect(combined[start:end])
             clause_start, clause_end = _sentence_slice(segment, index - start)
             start, end = start + clause_start, start + clause_end
-            quote = combined[start:end].strip().replace(_SENTINEL, ".")
+            start += len(combined[start:end]) - len(combined[start:end].lstrip())
+            end = start + len(combined[start:end].rstrip())
+            quote = combined[start:end]
+            if _HEADING_START.match(quote):
+                body = re.search(r"\b(?:We|Our|In this paper|This study)\b", quote[:90])
+                if body and body.start() < index - start:
+                    start += body.start()
+                    quote = quote[body.start():]
             has_cue = bool(_CITATION_CUE.search(quote) or _METHOD_CUE.search(quote))
             if (
                 quote

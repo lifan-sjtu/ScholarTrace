@@ -94,7 +94,7 @@ def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest)
     """把控制器状态完整落盘，并生成报告；供 agent 运行与 resume 共用。"""
 
     from .reporting.report import build_coverage, stop_reason_summary
-    from .research.synthesis import ensure_claims
+    from .research.synthesis import ensure_claims, team_audit
 
     if not state.authors or not state.representative_papers or not state.candidate_citations:
         manifest.status = "failed"
@@ -115,7 +115,7 @@ def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest)
     )
     store.write_json("documents.json", [item.model_dump(mode="json") for item in state.documents])
     store.write_json("evidence.json", [item.model_dump(mode="json") for item in state.evidence])
-    _write_evidence_csv(store, state.evidence)
+    _write_evidence_csv(store, state.evidence, state.candidate_citations)
     store.write_json(
         "scholar_verification.json", [item.model_dump(mode="json") for item in state.verifications]
     )
@@ -123,6 +123,7 @@ def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest)
     store.write_json("claims.json", [item.model_dump(mode="json") for item in state.claims])
     coverage = build_coverage(state)
     store.write_json("coverage.json", coverage.model_dump(mode="json"))
+    store.write_json("team_audit.json", team_audit(state))
     html = render_report(
         state,
         scope=None,
@@ -183,6 +184,14 @@ def run_research(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     _apply_overrides(config, args)
 
+    if getattr(args, "candidate_snapshot", None):
+        config.agent.candidate_snapshot = args.candidate_snapshot
+    if config.agent.strict_llm and (
+        (args.policy or config.agent.planning_mode) != "llm" or config.classification.mode != "llm"
+        or config.run.mode == "baseline" or args.from_run
+    ):
+        print("strict_llm 需要全新 LLM 规划和分类运行", file=sys.stderr)
+        return 2
     run_id = args.run_id or build_run_id()
     store = RunStore(config.run.output_root, run_id)
     if any(store.run_dir.iterdir()):
@@ -247,7 +256,9 @@ def run_research(args: argparse.Namespace) -> int:
         if policy == "rule":
             llm = LoggingLLM(HeuristicPolicy(config), store)
         else:
-            llm = LoggingLLM(from_env(settings=config.llm), store)
+            llm = LoggingLLM(from_env(settings=config.llm), store, cache=not config.agent.strict_llm)
+            manifest.model = llm.inner.model
+            store.write_manifest(manifest)
     except LLMConfigError as exc:
         context.close()
         print(f"[ScholarTrace] {exc}；可加 --policy rule 用离线规则基线运行", file=sys.stderr)
@@ -287,6 +298,11 @@ def resume_run(args: argparse.Namespace) -> int:
         return 2
 
     checkpoint = store.load_checkpoint()
+    if store.exists("input.yaml"):
+        original = load_config(store.run_dir / "input.yaml")
+        if original.agent.strict_llm:
+            config.agent.strict_llm = True
+            config.agent.candidate_snapshot = original.agent.candidate_snapshot
     state = ResearchState.model_validate(checkpoint["state"])
     manifest_obj = RunManifest.model_validate(store.read_json("run_manifest.json"))
     previous_stop_reason = manifest_obj.stop_reason
@@ -309,13 +325,15 @@ def resume_run(args: argparse.Namespace) -> int:
 
     # 恢复默认沿用原运行的规划方式（manifest），避免续跑时悄悄切换成 LLM 规划。
     policy = args.policy or manifest_obj.planning_mode or config.agent.planning_mode
+    if config.agent.strict_llm and (policy != "llm" or config.classification.mode != "llm"):
+        return 2
     manifest_obj.planning_mode = policy
     manifest_obj.classification = config.classification.model_dump()
     try:
         if policy == "rule":
             llm = LoggingLLM(HeuristicPolicy(config), store)
         else:
-            llm = LoggingLLM(from_env(settings=config.llm), store)
+            llm = LoggingLLM(from_env(settings=config.llm), store, cache=not config.agent.strict_llm)
     except LLMConfigError as exc:
         print(f"[ScholarTrace] {exc}；可加 --policy rule 用离线规则基线继续", file=sys.stderr)
         return 2
@@ -507,13 +525,14 @@ def run_citations(args: argparse.Namespace) -> int:
     return 0
 
 
-def _write_evidence_csv(store: RunStore, evidence: list) -> None:
+def _write_evidence_csv(store: RunStore, evidence: list, citations=None) -> None:
     import csv
 
+    relations = {c.citation_id: c.team_relation for c in (citations or [])}
     with (store.run_dir / "evidence.csv").open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.writer(handle)
         writer.writerow(
-            ["evidence_id", "citation_id", "document_id", "page", "quote", "citation_types", "sentiment", "verification_status", "included", "reason"]
+            ["evidence_id", "citation_id", "document_id", "page", "quote", "citation_types", "sentiment", "verification_status", "included", "reason", "team_relation", "adoption_verified"]
         )
         for item in evidence:
             writer.writerow(
@@ -528,6 +547,8 @@ def _write_evidence_csv(store: RunStore, evidence: list) -> None:
                     item.verification_status.value,
                     item.included,
                     item.reason or "",
+                    relations.get(item.citation_id, "unknown"),
+                    item.adoption_verified,
                 ]
             )
 
@@ -699,7 +720,7 @@ def run_evidence(args: argparse.Namespace) -> int:
     store.write_json("documents.json", [doc.model_dump(mode="json") for doc in documents])
     store.write_json("evidence.json", [item.model_dump(mode="json") for item in evidence])
     store.write_json("evidence_notes.json", {"notes": notes})
-    _write_evidence_csv(store, evidence)
+    _write_evidence_csv(store, evidence, citations)
 
     if store.exists("run_manifest.json"):
         manifest = RunManifest.model_validate(store.read_json("run_manifest.json"))
@@ -722,7 +743,8 @@ def run_evidence(args: argparse.Namespace) -> int:
 def run_classify(args: argparse.Namespace) -> int:
     """WP4：对已抽取的句子证据做引用用途/倾向分类（规则版）。"""
     from .research.classify import classify_quote
-    from .schemas import Evidence, Sentiment, VerificationStatus
+    from .research.guards import apply_guards
+    from .schemas import Evidence, VerificationStatus
 
     config = load_config(args.config)
     store = RunStore(config.run.output_root, args.run_id)
@@ -736,19 +758,27 @@ def run_classify(args: argparse.Namespace) -> int:
 
     by_type: dict[str, int] = {}
     by_sentiment: dict[str, int] = {}
+    citations = [Citation.model_validate(c) for c in store.read_json("candidate_citations.json")] if store.exists("candidate_citations.json") else []
+    papers = {p["paper_id"]: p["title"] for p in store.read_json("representative_papers.json")} if store.exists("representative_papers.json") else {}
+    titles = {c.citation_id: papers.get(c.cited_paper_id, "") for c in citations}
     for item in evidence:
-        types, sentiment, reason = classify_quote(item.quote)
+        types, sentiment, reason = classify_quote(item.quote or "")
+        outcome = apply_guards(
+            item.quote or "", types, sentiment, reason, section=item.section,
+            target_title=titles.get(item.citation_id, ""),
+            verified=item.verification_status == VerificationStatus.VERIFIED,
+        )
         item.citation_types = types
-        item.sentiment = sentiment
-        item.verification_status = VerificationStatus.VERIFIED
-        item.included = sentiment is Sentiment.POSITIVE
-        item.reason = reason
+        item.sentiment = sentiment = outcome.sentiment
+        item.included = outcome.included
+        item.adoption_verified = outcome.adopted and outcome.included
+        item.reason = outcome.reason
         for citation_type in types:
             by_type[citation_type.value] = by_type.get(citation_type.value, 0) + 1
         by_sentiment[sentiment.value] = by_sentiment.get(sentiment.value, 0) + 1
 
     store.write_json("evidence.json", [item.model_dump(mode="json") for item in evidence])
-    _write_evidence_csv(store, evidence)
+    _write_evidence_csv(store, evidence, citations)
     summary = {
         "total": len(evidence),
         "included": sum(1 for item in evidence if item.included),
@@ -925,6 +955,9 @@ def run_report(args: argparse.Namespace) -> int:
     )
     state.decisions = [Decision.model_validate(item) for item in _read_jsonl(store, "decision_log.jsonl")]
 
+    from .research.synthesis import team_audit
+
+    store.write_json("team_audit.json", team_audit(state))
     html = render_report(
         state,
         scope=scope,
@@ -933,7 +966,7 @@ def run_report(args: argparse.Namespace) -> int:
         citing_titles=citing_titles,
     )
     (store.run_dir / "research_report.html").write_text(html, encoding="utf-8")
-    _write_evidence_csv(store, evidence)
+    _write_evidence_csv(store, evidence, citations)
     store.write_json("claims.json", [claim.model_dump(mode="json") for claim in state.claims])
     store.write_json("coverage.json", coverage.model_dump(mode="json"))
 
@@ -952,6 +985,7 @@ def build_parser() -> argparse.ArgumentParser:
     research.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
     research.add_argument("--mode", choices=["full", "baseline"])
     research.add_argument("--run-id", default=None)
+    research.add_argument("--candidate-snapshot", help="复用指定 run 的候选元数据和 PDF 地址")
     research.add_argument("--dry-run", action="store_true", help="只打印各阶段可用工具，不调用模型")
     research.add_argument(
         "--from-run",

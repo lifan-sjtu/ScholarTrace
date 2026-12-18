@@ -62,6 +62,7 @@ def slim_citing_work(work: dict[str, Any]) -> dict[str, Any]:
         "sources": work.get("_sources", [source]),
         "citation_count": work.get("cited_by_count"),
         "authors": authors,
+        "incomplete_byline": work.get("_incomplete_byline", False) or len(authors) != len(work.get("authorships") or []),
     }
 
 
@@ -137,6 +138,31 @@ def _select_citation_works(
     return selected[:limit]
 
 
+def team_relation(paper: Paper, work: dict, target_id: str | None, target_orcid: str | None):
+    """Compare bylines on this edge. Missing IDs and name collisions cannot prove independence."""
+    from .author_resolution import normalise
+
+    original = {a.author_id for a in paper.authors if a.author_id}
+    authors = work.get("authors") or []
+    citing = {a["author_id"] for a in authors if a.get("author_id")}
+    shared = sorted(original & citing)
+    if target_id in citing or (target_orcid and any(short_id(a.get("orcid") or "") == short_id(target_orcid) for a in authors)):
+        return "target_author", shared
+    if shared:
+        return "shared_author", shared
+
+    def key(name):
+        return tuple(sorted(normalise(name).split()))
+
+    names = {key(a.name) for a in paper.authors}
+    if (not authors or paper.incomplete_byline or target_id not in original or len(original) != len(paper.authors)
+            or len(citing) != len(authors) or len(authors) >= 100
+            or len(paper.authors) >= 100 or any(key(a["name"]) in names for a in authors)
+            or work.get("incomplete_byline") or work.get("sources") == ["semantic_scholar"]):
+        return "unknown", []
+    return "disjoint", []
+
+
 def collect_candidate_citations(
     papers: list[Paper],
     *,
@@ -144,6 +170,7 @@ def collect_candidate_citations(
     openalex: OpenAlexClient,
     semantic_scholar: SemanticScholarClient | None = None,
     per_paper_limit: int | None = None,
+    resolved_author=None,
 ) -> CitationBatch:
     limit = per_paper_limit or config.run.selection.candidates_per_paper
     start_year = config.run.time_range.start_year
@@ -239,6 +266,14 @@ def collect_candidate_citations(
             "unique": len(unique),
         }
         works = list(unique.values())
+        target_id = config.target.openalex_id or getattr(resolved_author, "author_id", None)
+        if target_id:
+            target_id = "openalex:" + short_id(target_id.removeprefix("openalex:"))
+        for work in works:
+            slim = slim_citing_work(work)
+            work["_team"], work["_shared"] = team_relation(
+                paper, slim, target_id, config.target.orcid or getattr(resolved_author, "orcid", None)
+            )
         works = _select_citation_works(
             works,
             limit=limit,
@@ -249,6 +284,23 @@ def collect_candidate_citations(
             random_quota=config.run.selection.candidate_random,
             target_title=paper.title,
         )
+        if config.run.selection.candidate_strategy == "mixed":
+            # Keep all strata, prioritize accessible non-overlapping bylines for the PDF queue.
+            tokens = _title_tokens(paper.title)
+
+            def priority(w, tokens=tokens):
+                title = w.get("title") or ""
+                overlap = len(tokens & _title_tokens(title))
+                return (
+                    w["_team"] in {"shared_author", "target_author"},
+                    not (w.get("primary_location") or {}).get("pdf_url"),
+                    bool(re.search(r"\b(survey|review)\b", title, re.I)),
+                    not (overlap >= 3 and re.search(r"\b(?:syntax|syntactic|semantic|attention)\b", title, re.I)),
+                    -(overlap + int(w["_team"] == "disjoint")),
+                    w["_team"] != "disjoint",
+                )
+
+            works.sort(key=priority)
         picked = 0
         for work in works[:limit]:
             raw_id = str(work.get("id") or "")
@@ -263,6 +315,8 @@ def collect_candidate_citations(
                     cited_paper_id=paper.paper_id,
                     citing_paper_id=citing_id,
                     source=str(work.get("_source") or "openalex"),
+                    citing_title=work.get("title") or "",
+                    team_relation=work["_team"], shared_author_ids=work["_shared"],
                     reference_status=ReferenceStatus.UNKNOWN,
                 )
             )

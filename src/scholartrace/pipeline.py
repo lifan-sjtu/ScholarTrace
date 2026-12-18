@@ -95,4 +95,9 @@ def build_context(config: Config, store: RunStore | None = None) -> ToolContext:
     """装配工具上下文；Semantic Scholar 可选，设置 S2_API_KEY 可显著提高限额。"""
 
     s2 = SemanticScholarClient(api_key=os.getenv("S2_API_KEY") or None)
+    if config.agent.candidate_snapshot:
+        from .providers.snapshot import SnapshotGraph
+
+        graph = SnapshotGraph(config.run.output_root, config.agent.candidate_snapshot)
+        return ToolContext(config, store=store, semantic_scholar=s2, openalex=graph)
     return ToolContext(config, store=store, semantic_scholar=s2)
