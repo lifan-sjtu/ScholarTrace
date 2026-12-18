@@ -1,0 +1,19 @@
+{
+  "run_id": "multisource-e2e-20261218",
+  "citation_recall": {
+    "openalex": 296,
+    "semantic_scholar": 4,
+    "arxiv": 0,
+    "note": "arXiv API used for preprint/full-text resolution, not citation-graph recall"
+  },
+  "cross_source_deduplicated": 0,
+  "final_candidates": 300,
+  "candidate_source_distribution": {
+    "openalex": 296,
+    "semantic_scholar": 4
+  },
+  "fulltext_documents": 13,
+  "verified_evidence": 13,
+  "evidence_total": 13,
+  "representative_papers_with_evidence": 3
+}
