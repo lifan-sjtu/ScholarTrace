@@ -85,7 +85,8 @@ def _citing_titles(store: RunStore) -> dict[str, str]:
         raw_id = work.get("paper_id") or work.get("id") or ""
         work_id = str(raw_id).replace("openalex:", "").rsplit("/", 1)[-1]
         if work_id:
-            titles[f"openalex:{work_id}"] = work.get("title") or "未知文献"
+            key = raw_id if raw_id.startswith("s2:") else f"openalex:{work_id}"
+            titles[key] = work.get("title") or "未知文献"
     return titles
 
 

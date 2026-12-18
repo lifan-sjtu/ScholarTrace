@@ -131,3 +131,15 @@ def test_cross_source_merge_preserves_id_pdf_and_counts():
     assert works["s2:other"]["primary_location"]["pdf_url"].endswith("other.pdf")
     stats = batch.stats[target.paper_id]
     assert (stats["filtered"], stats["cross"], stats["unique"], stats["selected"]) == (1, 1, 2, 2)
+
+
+def test_report_title_lookup_keeps_provider_namespace(tmp_path):
+    from scholartrace.cli import _citing_titles
+    from scholartrace.storage.artifacts import RunStore
+
+    store = RunStore(tmp_path, "titles")
+    store.write_json("citing_works.json", [
+        {"paper_id": "s2:abc", "title": "S2"},
+        {"id": "https://openalex.org/W1", "title": "OA"},
+    ])
+    assert _citing_titles(store) == {"s2:abc": "S2", "openalex:W1": "OA"}
