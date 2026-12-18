@@ -22,7 +22,9 @@ CITING_WORK_FIELDS = "id,doi,title,publication_year,cited_by_count,authorships,p
 
 
 def slim_citing_work(work: dict[str, Any]) -> dict[str, Any]:
-    openalex_id = short_id(str(work.get("id") or ""))
+    raw_id = str(work.get("id") or "")
+    source = str(work.get("_source") or "openalex")
+    openalex_id = short_id(raw_id)
     doi = work.get("doi")
     if doi:
         doi = str(doi).replace("https://doi.org/", "").replace("http://doi.org/", "").strip() or None
@@ -51,7 +53,7 @@ def slim_citing_work(work: dict[str, Any]) -> dict[str, Any]:
         )
     venue = ((work.get("primary_location") or {}).get("source") or {}).get("display_name")
     return {
-        "paper_id": f"openalex:{openalex_id}",
+        "paper_id": f"{source}:{openalex_id}",
         "title": str(work.get("title") or "").strip(),
         "year": work.get("publication_year"),
         "doi": doi,
@@ -67,6 +69,8 @@ class CitationBatch:
     citing_works: list[dict[str, Any]] = field(default_factory=list)
     per_paper: dict[str, int] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    source_counts: dict[str, int] = field(default_factory=dict)
+    deduplicated_count: int = 0
 
 
 _STOPWORDS = {
@@ -150,19 +154,23 @@ def collect_candidate_citations(
             continue
 
         fetch_limit = limit * 3 if config.run.selection.candidate_strategy == "mixed" else limit
-        works = openalex.list_citing_works(
+        openalex_works = openalex.list_citing_works(
             openalex_ids[0],
             from_year=start_year,
             to_year=end_year,
             per_page=min(100, max(fetch_limit, 1)),
             max_pages=max(1, ceil(fetch_limit / min(100, max(fetch_limit, 1)))),
         )
+        source_counts = {"openalex": len(openalex_works), "semantic_scholar": 0, "arxiv": 0}
+        works = list(openalex_works)
         # Semantic Scholar provides a second citation graph. Merge it before
         # sampling so papers missing from OpenAlex can still be discovered.
         if semantic_scholar is not None and (paper.doi or paper.title):
             try:
                 key = f"DOI:{paper.doi}" if paper.doi else paper.title
-                for item in semantic_scholar.paper_citations(key, limit=min(100, fetch_limit)):
+                s2_items = semantic_scholar.paper_citations(key, limit=min(100, fetch_limit))
+                source_counts["semantic_scholar"] = len(s2_items)
+                for item in s2_items:
                     citing = item.get("citingPaper") if isinstance(item.get("citingPaper"), dict) else item
                     if not citing:
                         continue
@@ -193,6 +201,7 @@ def collect_candidate_citations(
             key = (identity, str(item.get("publication_year") or ""))
             if key not in unique or str(item.get("id", "")).startswith("openalex:"):
                 unique[key] = item
+        batch.deduplicated_count += len(works) - len(unique)
         works = list(unique.values())
         works = _select_citation_works(
             works,
@@ -224,9 +233,15 @@ def collect_candidate_citations(
             batch.citing_works.append(slim_citing_work(work))
             picked += 1
         batch.per_paper[paper.paper_id] = picked
+        for source, count in source_counts.items():
+            batch.source_counts[source] = batch.source_counts.get(source, 0) + count
 
     batch.notes.append(
         f"抽样规则：每篇代表作取被引次数最高的至多 {limit} 篇后续论文（{start_year}–{end_year}），"
         "引用用途与倾向尚未核验（reference_status=unknown）。"
+    )
+    batch.notes.append(
+        "来源统计：" + ", ".join(f"{key}={value}" for key, value in batch.source_counts.items())
+        + f"；跨源去重 {batch.deduplicated_count} 条；最终候选 {len(batch.citations)} 条。"
     )
     return batch

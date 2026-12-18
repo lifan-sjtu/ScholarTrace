@@ -666,6 +666,9 @@ class CollectCitationsTool(_Tool):
         data: dict[str, Any] = {
             "candidate_citations": [item.model_dump(mode="json") for item in batch.citations],
             "notes": batch.notes,
+            "source_counts": batch.source_counts,
+            "deduplicated_count": batch.deduplicated_count,
+            "final_candidate_count": len(batch.citations),
             "remaining_papers": [
                 {"paper_id": paper.paper_id, "title": paper.title} for paper in remaining
             ],
