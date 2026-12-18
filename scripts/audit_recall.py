@@ -25,8 +25,17 @@ def audit(folder):
     docs = state["documents"]
     evidence = state["evidence"]
     errors = []
-    works = {w["paper_id"] for w in read("citing_works")}
+    works = {w["paper_id"]: w for w in read("citing_works")}
     by_id = {c["citation_id"]: c for c in citations}
+    targets = {a["author_id"] for a in state["authors"]}
+    overlap = []
+    for item in evidence:
+        if not item["included"]:
+            continue
+        edge = by_id.get(item["citation_id"], {})
+        authors = works.get(edge.get("citing_paper_id"), {}).get("authors") or []
+        if any(a.get("author_id") in targets for a in authors):
+            overlap.append(item["evidence_id"])
     if len(by_id) != len(citations) or len({
         (c["cited_paper_id"], c["citing_paper_id"]) for c in citations
     }) != len(citations):
@@ -74,6 +83,7 @@ def audit(folder):
         **{k: sum(r[k] for r in stats.values()) for k in ("within", "cross", "filtered", "unique", "selected")},
         "selected_primary_source": dict(Counter(c["source"] for c in citations)),
         "unique_citing_ids": len({c["citing_paper_id"] for c in citations}),
+        "included_with_target_author": overlap,
         "documents": len(docs), "evidence": len(evidence), "checked_quotes": len(checked),
         "errors": errors,
     }

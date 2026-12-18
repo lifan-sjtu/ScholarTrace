@@ -1,0 +1,111 @@
+{
+  "run_id": "strict-final-1218",
+  "per_target": {
+    "openalex:W3035529900": {
+      "raw": {
+        "openalex": 300,
+        "semantic_scholar": 0,
+        "arxiv": 0
+      },
+      "s2_status": "ProviderError",
+      "within": 0,
+      "cross": 0,
+      "filtered": 0,
+      "unique": 300,
+      "selected": 100
+    },
+    "openalex:W2998665041": {
+      "raw": {
+        "openalex": 216,
+        "semantic_scholar": 0,
+        "arxiv": 0
+      },
+      "s2_status": "ProviderError",
+      "within": 2,
+      "cross": 0,
+      "filtered": 0,
+      "unique": 214,
+      "selected": 100
+    },
+    "openalex:W3049491733": {
+      "raw": {
+        "openalex": 176,
+        "semantic_scholar": 25,
+        "arxiv": 0
+      },
+      "s2_status": "ok",
+      "within": 3,
+      "cross": 20,
+      "filtered": 0,
+      "unique": 178,
+      "selected": 100
+    }
+  },
+  "raw": {
+    "openalex": 692,
+    "semantic_scholar": 25,
+    "arxiv": 0
+  },
+  "arxiv_role": "PDF host only",
+  "arxiv_documents": 25,
+  "arxiv_checked_quotes": 28,
+  "within": 5,
+  "cross": 20,
+  "filtered": 0,
+  "unique": 692,
+  "selected": 300,
+  "selected_primary_source": {
+    "openalex": 297,
+    "semantic_scholar": 3
+  },
+  "unique_citing_ids": 299,
+  "documents": 55,
+  "evidence": 57,
+  "checked_quotes": 57,
+  "errors": [],
+  "pending": 0,
+  "claim_errors": [],
+  "positive": [
+    "ev-0001",
+    "ev-0030"
+  ],
+  "coverage": {
+    "candidate_citations": 300.0,
+    "documents_downloaded": 55.0,
+    "evidence_total": 57.0,
+    "evidence_verified": 57.0,
+    "positive_evidence": 2.0,
+    "claims_total": 6.0,
+    "claims_supported": 6.0,
+    "papers_with_evidence": 3.0,
+    "unique_citing_papers": 299.0,
+    "fulltext_coverage": 0.1839,
+    "evidence_per_document": 1.0364,
+    "positive_share": 0.0351,
+    "claim_evidence_ratio": 1.0,
+    "paper_coverage": 1.0
+  },
+  "documents_with_quotes": 30,
+  "scope": "Rule replay of all 55 PDFs from strict-e2e-1218. No new identity checks. Author identity ambiguous. Quote matching does not establish semantic attribution.",
+  "code": "e7021a9",
+  "live_run": {
+    "run_id": "strict-e2e-1218",
+    "planning": "rule",
+    "classification": "hybrid",
+    "evidence": 50,
+    "marked_verified": 48,
+    "page_mismatches": [
+      "ev-0048",
+      "ev-0049"
+    ],
+    "identity_verified": 13,
+    "identity_insufficient": 14,
+    "stage_limits_reached": [
+      "citation_analysis",
+      "scholar_verification"
+    ]
+  },
+  "included_with_target_author": [
+    "ev-0030"
+  ]
+}
