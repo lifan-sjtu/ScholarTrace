@@ -157,9 +157,47 @@ def align_authors(left, right):
     return ids if all(ids) and len(set(ids)) == len(ids) else []
 
 
+def compatible_name(left, right):
+    if name_key(left) == name_key(right):
+        return bool(name_key(left))
+    a, b = (re.findall(r"[^\W_]+", n.casefold()) for n in (left, right))
+    if min(len(a), len(b)) < 2 or a[-1] != b[-1]:
+        return False
+    if len(a) != len(b):
+        longer, shorter = sorted((a, b), key=len, reverse=True)
+        return (len(shorter) == 2 and longer[0] == shorter[0] and len(shorter[0]) > 1
+                and all(len(part) == 1 for part in longer[1:-1]))
+    return all(x == y or min(len(x), len(y)) == 1 and x[0] == y[0]
+               for x, y in zip(a[:-1], b[:-1], strict=True))
+
+
+def confirmed_byline(paper, metadata):
+    """Allow a partial name only at a unique position in an independently matched work."""
+    doi = (metadata.get("externalIds") or {}).get("DOI") or ""
+    if not doi or doi.casefold() != (paper.doi or "").casefold() or name_key(
+            metadata.get("title") or "") != name_key(paper.title):
+        return []
+    rows = metadata.get("authors") or []
+    if len(rows) != len(paper.authors) or len(rows) < 3 or paper.incomplete_byline:
+        return []
+    names = [r.get("name") or "" for r in rows]
+    ids = [str(r.get("authorId") or "") for r in rows]
+    if not all(ids) or len(set(ids)) != len(ids):
+        return []
+    exact = 0
+    for i, original in enumerate(paper.authors):
+        if original.s2_id and original.s2_id != ids[i]:
+            return []
+        if [j for j, n in enumerate(names) if compatible_name(original.name, n)] != [i]:
+            return []
+        exact += int(name_key(original.name) == name_key(names[i]))
+    return ids if exact >= max(2, len(rows) // 2) else []
+
+
 def paper_key(paper):
     if (paper.doi or "").lower().startswith("10.18653/v1/"):
-        return "ACL:" + paper.doi.split("/")[-1]
+        acl = paper.doi.split("/")[-1]
+        return "ACL:" + (acl.upper() if re.fullmatch(r"[a-zA-Z]\d\d-\d+", acl) else acl)
     if paper.external_ids.get("arxiv"):
         return "ARXIV:" + paper.external_ids["arxiv"][0]
     return "DOI:" + paper.doi if paper.doi else (paper.external_ids.get("semantic_scholar") or [None])[0]
@@ -201,9 +239,43 @@ def team_relation(paper: Paper, work: dict, target_id: str | None, target_orcid:
             or not (complete_oa or complete_s2) or len(authors) >= 100 or len(paper.authors) >= 100
             or any(key(a["name"]) in names or name_key(a["name"]) in {name_key(b.name) for b in paper.authors}
                    for a in authors)
+            or any(compatible_name(a["name"], b.name) for a in authors for b in paper.authors)
             or work.get("incomplete_byline")):
         return "unknown", []
     return "disjoint", []
+
+
+def intent_signal(edge):
+    """Only a retrieval feature. Never supply graph labels to the PDF classifier."""
+    contexts = edge.get("contextsWithIntent") or []
+    actions = re.compile(r"\b(?:we|our (?:model|approach|method))\s+(?:also |further )?"
+                         r"(?:adopt|use|follow|extend|implement|build on|incorporate|employ)\b", re.I)
+    if any(actions.search(item.get("context") or "") for item in contexts):
+        return "action"
+    intents = list(edge.get("intents") or [])
+    for item in contexts:
+        intents.extend(item.get("intents") or [])
+    if any(str(i).lower() in {"methodology", "method"} for i in intents):
+        return "methodology"
+    return "influential" if edge.get("isInfluential") else ""
+
+
+def hydrate_byline(record, client):
+    from .live_selection import norm, resolve
+
+    doi = record.get("doi")
+    if not doi:
+        return
+    oa = resolve(client, doi)
+    if not oa or not norm(record.get("title")) or norm(oa.get("title")) != norm(record["title"]):
+        return
+    rows = oa.get("authorships") or []
+    authors = record.get("_s2_authors") or []
+    keys = [(a.get("author") or {}).get("display_name") or "" for a in rows]
+    if align_authors(keys, authors):
+        record["authorships"] = rows
+        attach_byline(record, authors)
+        record["_bridge"] = True
 
 
 def collect_candidate_citations(
@@ -214,6 +286,7 @@ def collect_candidate_citations(
     semantic_scholar: SemanticScholarClient | None = None,
     per_paper_limit: int | None = None,
     resolved_author=None,
+    live_edges=None,
 ) -> CitationBatch:
     limit = per_paper_limit or config.run.selection.candidates_per_paper
     start_year = config.run.time_range.start_year
@@ -231,7 +304,8 @@ def collect_candidate_citations(
             continue
         if short_id(record.get("id", "")) == wid:
             checks[wid] = record
-    exhausted = False
+    independent = getattr(selection, "independent_search", False)
+    exhausted = getattr(openalex, "list_limited", False) is True
     for paper in papers:
         openalex_ids = paper.external_ids.get("openalex") or []
         if not openalex_ids:
@@ -264,7 +338,9 @@ def collect_candidate_citations(
             s2_status = "missing_identifier"
         if semantic_scholar is not None and key:
             try:
-                s2_items = semantic_scholar.paper_citations(key, limit=min(500, fetch_limit * 2))
+                s2_items = (live_edges or {}).get(paper.paper_id)
+                if s2_items is None:
+                    s2_items = semantic_scholar.paper_citations(key, limit=min(500, fetch_limit * 2))
                 s2_status = "ok"
                 source_counts["semantic_scholar"] = len(s2_items)
                 for item in s2_items:
@@ -294,13 +370,23 @@ def collect_candidate_citations(
                 s2_status = f"HTTP {exc.status}" if getattr(exc, "status", None) else type(exc).__name__
                 batch.notes.append(f"Semantic Scholar 召回失败：{type(exc).__name__}")
 
+        signal_status = "disabled"
+        if independent and s2_works and hasattr(semantic_scholar, "paper_citation_contexts"):
+            try:
+                edges = semantic_scholar.paper_citation_contexts(key, limit=min(500, len(s2_works)))
+                signals = {str((e.get("citingPaper") or {}).get("paperId")): intent_signal(e) for e in edges}
+                for row in s2_works:
+                    row["_signal"] = signals.get(row["id"].removeprefix("s2:"), "")
+                signal_status = "ok"
+            except ProviderError as exc:
+                signal_status = f"HTTP {exc.status}"
         oc_status, oc_raw = "disabled", 0
         if "opencitations" in config.run.sources and paper.doi:
             try:
                 oc_raw, links = citation_links(paper.doi)
                 # When both lists fail, use more of the independently verified
                 # OpenCitations links, bounded by the per-target candidate budget.
-                quota = min(120, max(30, limit)) if oa_status != "ok" and s2_status == "HTTP 429" else 30
+                quota = min(120, max(30, limit)) if oa_status != "ok" and s2_status != "ok" else 30
                 extra = enrich_links(links, openalex, {short_id(w["id"]) for w in works}, limit=quota)
                 source_counts["opencitations"] = len(extra)
                 works.extend(extra)
@@ -321,6 +407,14 @@ def collect_candidate_citations(
                     author.s2_id = sid
             except ProviderError:
                 pass
+            if independent and paper.doi and not all(a.s2_id for a in paper.authors):
+                try:
+                    metadata = semantic_scholar.get_paper("DOI:" + paper.doi, fields="authors,title,externalIds")
+                    ids = confirmed_byline(paper, metadata)
+                    for author, sid in zip(paper.authors, ids, strict=False):
+                        author.s2_id = sid
+                except ProviderError:
+                    pass
             for record in works:
                 if record.get("_check") and record.get("doi"):
                     try:
@@ -363,6 +457,8 @@ def collect_candidate_citations(
             else:
                 cross += 1
                 match["_sources"].append(source)
+                if item.get("_signal"):
+                    match["_signal"] = item["_signal"]
                 if item.get("_s2_authors"):
                     attach_byline(match, item["_s2_authors"])
                 if not (match.get("primary_location") or {}).get("pdf_url"):
@@ -379,6 +475,18 @@ def collect_candidate_citations(
             "unique": len(unique),
         }
         works = list(unique.values())
+        if independent and hasattr(openalex, "get_work_by_doi"):
+            from concurrent.futures import ThreadPoolExecutor
+
+            missing = [w for w in works if w.get("_source") == "semantic_scholar" and w.get("doi")
+                       and (w.get("primary_location") or {}).get("pdf_url")]
+            tokens = _title_tokens(paper.title)
+            missing.sort(key=lambda w, tokens=tokens: (not w.get("_signal"), -len(_title_tokens(w["title"]) & tokens)))
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                list(pool.map(lambda w: hydrate_byline(w, openalex), missing[:24]))
+        batch.stats[paper.paper_id].update(signal_status=signal_status,
+                                           signals=sum(bool(w.get("_signal")) for w in works),
+                                           bridged=sum(bool(w.get("_bridge")) for w in works))
         target_id = config.target.openalex_id or getattr(resolved_author, "author_id", None)
         if target_id:
             target_id = "openalex:" + short_id(target_id.removeprefix("openalex:"))
@@ -410,6 +518,8 @@ def collect_candidate_citations(
                     not w.get("_check"),
                     w["_team"] in {"shared_author", "target_author"},
                     not (w.get("primary_location") or {}).get("pdf_url"),
+                    independent and w["_team"] != "disjoint",
+                    {"action": 0, "methodology": 1, "influential": 2}.get(w.get("_signal"), 3),
                     not re.search(r"arxiv\.org/pdf|aclanthology\.org", (w.get("primary_location") or {}).get("pdf_url") or "", re.I),
                     not re.search(r"arxiv\.org/pdf|aclanthology\.org|\.pdf($|\?)", (w.get("primary_location") or {}).get("pdf_url") or "", re.I),
                     bool(re.search(r"\b(survey|review)\b", title, re.I)),
@@ -434,6 +544,7 @@ def collect_candidate_citations(
                     citing_paper_id=citing_id,
                     source=str(work.get("_source") or "openalex"),
                     citing_title=work.get("title") or "",
+                    retrieval_signal=work.get("_signal", ""),
                     team_relation=work["_team"], shared_author_ids=work["_shared"],
                     reference_status=ReferenceStatus.UNKNOWN,
                 )

@@ -1,0 +1,119 @@
+{
+  "run_id": "independent-1219b",
+  "model": "deepseek-chat",
+  "calls": 297,
+  "decisions": 119,
+  "raw": {
+    "openalex": 0,
+    "semantic_scholar": 421,
+    "arxiv": 0,
+    "opencitations": 76
+  },
+  "within": 1,
+  "cross": 59,
+  "selected": 437,
+  "documents": 56,
+  "arxiv_documents": 45,
+  "checked_quotes": 66,
+  "documents_with_verified_quotes": 41,
+  "non_fulltext_contexts": 9,
+  "reflection": {
+    "actions": {
+      "table": 8,
+      "keep": 43,
+      "context": 15
+    },
+    "changed": 2,
+    "anchored": 21,
+    "with_table_candidates": 11
+  },
+  "autonomy": {
+    "no_manual_selection": true,
+    "live_candidates": true,
+    "fresh_start": true,
+    "isolated_pdfs": true,
+    "model_selected_documents": true,
+    "no_seed_papers": true,
+    "verified_pool": true,
+    "live_selection": true
+  },
+  "errors": [],
+  "verifications": {
+    "insufficient": 18,
+    "verified": 8
+  },
+  "disjoint_adoption_byline_groups": [
+    [
+      "s2:f5ddb5440ac6eb46da1b91b6bfe247c3a45eaaf1"
+    ]
+  ],
+  "selection": {
+    "ids": [
+      "openalex:W4392616472",
+      "openalex:W4407922851",
+      "openalex:W2740743644",
+      "openalex:W3207806388"
+    ],
+    "reason": "综合被引量、实时核验覆盖度、研究原创性和可复用性，优先选择高被引、有明确DOI、方法可复现且非综述的原创研究。",
+    "reasons": {
+      "openalex:W4392616472": "2024年高被引（298次），TACL期刊，提出可复现的类人翻译策略，覆盖度高（129条边），适合外部团队直接采用。",
+      "openalex:W4407922851": "2025年最新高被引（172次），ACM TOIS，系统化链式思维到语言智能体的方法指南，覆盖度最高（143条边），提供可操作框架。",
+      "openalex:W2740743644": "2017年经典领域自适应方法（113次被引），ACL会议，提出句嵌入模型，方法简洁且可独立复现，覆盖度良好（111条边）。",
+      "openalex:W3207806388": "2021年EMNLP，实体关系抽取新范式（42次被引），将依赖解析用于视觉丰富文档，开源性强（32/38开放链接），方法创新且易验证。"
+    }
+  },
+  "post_run": {
+    "teams": {
+      "disjoint": 376,
+      "unknown": 33,
+      "shared_author": 14,
+      "target_author": 14
+    },
+    "groups": [
+      [
+        "s2:11e337f587ab16df88a33ad0773a6f891e7f4645"
+      ],
+      [
+        "s2:2448c785d326ff0bee8939178635b350698418ba"
+      ],
+      [
+        "s2:f5ddb5440ac6eb46da1b91b6bfe247c3a45eaaf1"
+      ]
+    ],
+    "records": [
+      {
+        "evidence": "ev-0021",
+        "title": "A Question-Answering Approach to Key Value Pair Extraction from Form-like Document Images",
+        "page": 5,
+        "reference": "author-year:2021",
+        "bibliography_page": 9,
+        "original": true,
+        "labels": [
+          "method_adoption"
+        ]
+      },
+      {
+        "evidence": "ev-0023",
+        "title": "Fast-StrucTexT: An Efficient Hourglass Transformer with Modality-guided Dynamic Token Merge for Document Understanding",
+        "page": 5,
+        "reference": "author-year:2021",
+        "bibliography_page": 9,
+        "original": false,
+        "labels": [
+          "method_adoption"
+        ]
+      },
+      {
+        "evidence": "ev-0037",
+        "title": "Language Model Bootstrapping Using Neural Machine Translation for Conversational Speech Recognition",
+        "page": 2,
+        "reference": "[13]",
+        "bibliography_page": 7,
+        "original": false,
+        "labels": [
+          "method_extension"
+        ]
+      }
+    ]
+  }
+}

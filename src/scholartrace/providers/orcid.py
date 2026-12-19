@@ -21,6 +21,16 @@ class OrcidClient:
     def close(self) -> None:
         self._http.close()
 
+    def work_dois(self, orcid: str) -> list[str]:
+        data = self._http.get_json(f"/{orcid}/works")
+        return list(dict.fromkeys(
+            row["external-id-value"].lower().strip()
+            for group in data.get("group", [])
+            for row in (group.get("external-ids") or {}).get("external-id", [])
+            if row.get("external-id-type") == "doi" and row.get("external-id-value")
+            and row.get("external-id-relationship", "self") == "self"
+        ))
+
     def fetch_record(self, orcid: str) -> dict[str, Any]:
         return self._http.get_json(f"/{orcid}/record")
 

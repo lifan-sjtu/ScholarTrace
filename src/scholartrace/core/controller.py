@@ -531,6 +531,7 @@ class Controller:
                     "citing_paper_id": cite.citing_paper_id,
                     "reference_marker": cite.reference_marker,
                     "team_relation": cite.team_relation,
+                    "retrieval_signal": cite.retrieval_signal,
                     "title": cite.citing_title[:125],
                     "recheck": cite.citing_paper_id.removeprefix("openalex:") in self.config.run.selection.check_citing_ids,
                 }
@@ -601,7 +602,10 @@ class Controller:
             context["citations"].sort(key=lambda item: item["cited_paper_id"] not in needed)
             context["citations"] = [] if pending else context["citations"][:20]
             context["evidence"] = [item for item in context["evidence"] if not item["reason"]]
+            slots = {p["paper_id"]: p["remaining_downloads"] for p in context["papers"]}
             for candidate in context["citations"]:
+                if selection.independent_search:
+                    candidate["group_slots"] = slots.get(candidate["cited_paper_id"], 0)
                 candidate.pop("citing_paper_id")
                 if not selection.check_citing_ids:
                     candidate.pop("recheck")

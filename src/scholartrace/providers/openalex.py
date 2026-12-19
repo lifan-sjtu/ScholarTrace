@@ -30,6 +30,7 @@ def short_id(value: str) -> str:
 class OpenAlexClient:
     def __init__(self, http: HttpClient | None = None, *, mailto: str | None = None) -> None:
         self._http = http or HttpClient(base_url=OPENALEX_BASE)
+        self.list_limited = False
         self._mailto = mailto or DEFAULT_MAILTO
         self._key = os.getenv("OPENALEX_API_KEY") or OPENALEX_API_KEY
 
@@ -47,6 +48,10 @@ class OpenAlexClient:
     def _list_works(self, filters: list[str], *, per_page: int, max_pages: int, sort: str | None = None) -> list[dict[str, Any]]:
         """按页拉取 /works：有 key 用 cursor，没有 key 用 page 翻页。"""
 
+        from .errors import ProviderError
+
+        if self.list_limited:
+            raise ProviderError("OpenAlex list quota exhausted", status=429)
         works: list[dict[str, Any]] = []
         cursor = "*"
         for index in range(max_pages):
@@ -54,20 +59,20 @@ class OpenAlexClient:
                 {"cursor": cursor} if self._key else {"page": index + 1}
             )
             extra: dict[str, Any] = {"sort": sort} if sort else {}
-            data = self._http.get_json(
-                "/works",
-                self._params(
-                    filter=",".join(filters),
-                    **{"per-page": per_page},
-                    **paging,
-                    **extra,
-                    select=WORK_FIELDS,
-                ),
-            )
+            try:
+                data = self._http.get_json("/works", self._params(
+                    filter=",".join(filters), **{"per-page": per_page}, **paging, **extra, select=WORK_FIELDS,
+                ))
+            except ProviderError as exc:
+                self.list_limited = exc.status == 429
+                if works and self.list_limited:
+                    break
+                raise
             page = list(data.get("results") or [])
             works.extend(page)
             cursor = (data.get("meta") or {}).get("next_cursor")
-            if not page or (self._key and not cursor):
+            total = (data.get("meta") or {}).get("count")
+            if not page or (self._key and not cursor) or (isinstance(total, int) and len(works) >= total):
                 break
         return works
 

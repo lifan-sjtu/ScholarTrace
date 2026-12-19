@@ -34,6 +34,27 @@ def spans(pages, evidence, query, table):
     return results
 
 
+def original_span(text, support):
+    """Recover exact PDF offsets for typographic ligatures only, without fuzzy matching."""
+    if support in text:
+        return support
+    ligatures = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"})
+    flat = text.translate(ligatures)
+    query = support.translate(ligatures)
+    offset = flat.find(query)
+    if offset < 0:
+        return ""
+    boundaries = {0: 0}
+    n = 0
+    for i, char in enumerate(text, 1):
+        n += len(char.translate(ligatures))
+        boundaries[n] = i
+    end = offset + len(query)
+    if offset not in boundaries or end not in boundaries:
+        return ""
+    return text[boundaries[offset]:boundaries[end]]
+
+
 def reflect(ctx, e, title, types, sentiment, reason):
     original = (types, sentiment, reason)
     initial = dict(labels=[t.value for t in types], polarity=sentiment.value, reason=reason)
@@ -72,9 +93,13 @@ def reflect(ctx, e, title, types, sentiment, reason):
         support = str(verdict.get("support") or "").strip()
         log["support_status"] = "missing_or_unmatched"
         for b in blocks:
-            if b["page"] != verdict.get("page") or not 12 <= len(support) <= 360 or support not in b["text"]:
+            if b["page"] != verdict.get("page") or not 12 <= len(support) <= 360:
+                continue
+            exact = original_span(b["text"], support)
+            if not exact:
                 continue
             if verdict.get("labels") and verdict.get("reason"):
+                support = exact
                 start = b["start"] + b["text"].index(support)
                 log["support_status"] = "exact"
                 log["support"] = dict(page=b["page"], start=start, end=start+len(support), text=support)

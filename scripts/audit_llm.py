@@ -228,7 +228,7 @@ def audit_llm(folder, *, report=False, autonomous=False, unseeded=False):
             from scholartrace.research.guards import GuardSwitches, apply_guards
 
             marker = None
-            if "following [" in (e.quote or "").lower() and e.document_id in documents:
+            if e.document_id in documents and (e.included or e.citation_types):
                 marker = resolved_implementation_marker(
                     extract_pages(Path(documents[e.document_id].local_path)), paper, e.quote
                 )

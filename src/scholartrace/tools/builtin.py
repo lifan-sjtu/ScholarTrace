@@ -343,6 +343,8 @@ def _mention_rank(mention: Any, tokens: list[str]) -> tuple[int, int]:
     """给候选引用句打分：评价/采用线索优先，章节编号与过短句子降权。"""
     quote = mention.quote or ""
     score = 0
+    if re.search(r"\bwe\s+(?:also\s+)?(?:use|adopt|extend|follow|implement|employ|incorporate)\b", quote, re.I):
+        score += 10
     if _EVAL_CUES.search(quote):
         score += 3
     # 出现代表作专有方法名/模型名，比泛泛的“employ/use”列表更可信。
@@ -656,7 +658,7 @@ class SelectPapersTool(SearchPublicationsTool):
         autonomous = ctx.config.agent.strict_llm and not ctx.config.run.selection.target_work_ids
         papers = select_representatives(
             works,
-            limit=max(15, limit) if autonomous else limit,
+            limit=max(25, limit) if autonomous else limit,
             start_year=ctx.config.run.time_range.start_year,
             end_year=ctx.config.run.time_range.end_year,
             author_id=author_id,
@@ -725,6 +727,7 @@ class CollectCitationsTool(_Tool):
             semantic_scholar=ctx.semantic_scholar if "semantic_scholar" in ctx.config.run.sources else None,
             per_paper_limit=limit,
             resolved_author=state.authors[0] if state.authors else None,
+            live_edges=getattr(ctx, "live_edges", None),
         )
         for work in batch.citing_works:
             ctx.works[str(work["paper_id"])] = work
@@ -1218,7 +1221,7 @@ class LocateCitationTool(MatchReferenceTool):
         local_year = marker.removeprefix("author-year:") if marker.startswith("author-year:") else ""
         if local_year:
             needle_list.extend(citation_needles("", first_author_surname=_first_surname(authors), year=local_year))
-        mentions = find_mentions(pages, needle_list, per_needle=3)
+        mentions = find_mentions(pages, needle_list, per_needle=10)
         if local_year:
             texts = {page.page: page.text for page in pages}
             mentions = [_page_clause(m, texts[m.page], _first_surname(authors), marker) for m in mentions]
@@ -1456,10 +1459,25 @@ def resolved_implementation_marker(pages, paper, quote):
     """Resolve a single procedural citation using the PDF, independent of the model's rationale."""
     if not pages or not paper or not paper.authors or not paper.year:
         return None
-    if not re.search(r"\bfollowing\s+\[\d+\]", quote, re.I):
+    extension = re.fullmatch(r"This is an extension of (\[\d+\]) (?:for|to|in) [\w -]{4,100}\.", quote, re.I)
+    if extension:
+        contexts = [p.text[:p.text.index(quote)] for p in pages if quote in p.text]
+        if len(contexts) != 1 or not re.search(
+            r"\bwe (?:propose|develop|introduce|design|present|construct) "
+            r"[^.!?;\[\]]{5,180}\b(?:method|model|algorithm|strategy|framework|approach|procedure)"
+            r"[^.!?;\[\]]{0,130}\.\s*$", contexts[0], re.I
+        ):
+            return None
+    elif not re.search(r"\b(?:we|our|following)\b", quote, re.I):
         return None
     surname = _first_surname([paper.authors[0].name])
     ref = _match_reference_entry(pages, paper.title, surname, paper.year, paper.doi)
+    if ref and surname and ref["marker"].startswith("author-year:"):
+        label = ref["marker"].split(":")[1]
+        matches = re.findall(r"\b[\w-]+\s+et\s+al\.?[,\s(]+(?:19|20)\d\d[a-z]?\b", quote, re.I)
+        if len(matches) == 1 and re.fullmatch(rf"{re.escape(surname)}\s+et\s+al\.?[,\s(]+{label}", matches[0], re.I):
+            return matches[0]
+        return None
     if not ref or not surname or not re.fullmatch(r"\[\d+\]", ref["marker"]):
         return None
     entry = ref["entry"]
@@ -1468,6 +1486,10 @@ def resolved_implementation_marker(pages, paper, quote):
         return None
     if not re.search(rf"\b{re.escape(surname)}\b", entry, re.I) or str(paper.year) not in entry:
         return None
+    if extension:
+        if ref["marker"] != extension[1]:
+            return None
+        return "extension:" + ref["marker"]
     return ref["marker"]
 
 
@@ -1889,6 +1911,14 @@ def _match_reference_entry(
         # A suffix belongs only to this bibliography. Require an adjacent full
         # title and surname within the same author list, never just a year hit.
         pattern = r"[\W_]*".join(map(re.escape, re.findall(r"\w+", title)))
+        labels = list(re.finditer(rf"\[{re.escape(surname)} et al\.,?\s+({year}[a-z]?)\]", tail, re.I))
+        for label in labels:
+            entry = tail[label.end():label.end()+650].split("[")[0]
+            if (sum(x[1] == label[1] for x in labels) == 1
+                    and re.search(rf"\b{re.escape(surname)}\b", entry[:80], re.I)
+                    and re.search(pattern + r"\b", entry, re.I)):
+                return {"marker": "author-year:" + label[1].lower(), "entry": entry,
+                        "page": _page_of(pages, heading.end()+label.start()), "score": 100}
         matches = list(re.finditer(rf"\b({year}[a-z])\b[.,:\s]+{pattern}\b", tail, re.I))
         if len(matches) == 1:
             match = matches[0]

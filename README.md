@@ -23,6 +23,8 @@ python -m scholartrace.cli serve --port 8787
 
 ## 完全自主调研
 
+[独立团队专项运行与复核](docs/independent_live.md)使用 [independent.yaml](configs/independent.yaml)，每篇代表作最多核查 14 篇全文。
+
 使用 [P0 配置](configs/autonomous_p0.yaml) 只指定目标学者，模型根据实时作品选出四篇代表作。每次运行使用新的编号。下列命令适用于已激活 py311 的 PowerShell。
 
 ~~~powershell

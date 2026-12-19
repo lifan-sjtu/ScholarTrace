@@ -16,6 +16,7 @@ class Citation(SchemaBase):
     # 该引用关系的来源，例如 openalex / semantic_scholar / local_fulltext。
     source: NonEmptyStr
     citing_title: str = ""
+    retrieval_signal: str = ""
     team_relation: Literal["target_author", "shared_author", "unknown", "disjoint"] = "unknown"
     shared_author_ids: list[str] = Field(default_factory=list)
     # 全文中的引用标记（如 "[12]"），仅当已定位正文时填写。

@@ -84,6 +84,22 @@ def _implementation_clause(text: str, target_title: str) -> bool:
     return bool(re.search(layer, text, re.I) or re.search(step, text, re.I))
 
 
+def _direct_reference(quote: str, marker: str | None) -> bool:
+    if not marker or marker not in quote or re.search(
+        r"\b(?:not|without|never|baseline|survey|compare\w*|instead|unlike|rather|previously|except|but|however)\b",
+        quote, re.I
+    ):
+        return False
+    if re.findall(r"\[[\d,; –-]+\]", quote) != ([marker] if marker.startswith("[") else []):
+        return False
+    if len(re.findall(r"\b(?:19|20)\d\d[a-z]?\b", quote, re.I)) != int(not marker.startswith("[")):
+        return False
+    return bool(re.search(
+        rf"\bwe (?:also |further )?(?:use|adopt|extend|implement|follow|employ|incorporate) "
+        rf"(?:[\w -]{{1,75}} )?[\[(]?{re.escape(marker)}[\])]?(?=[,.; ]|$)", quote, re.I
+    ))
+
+
 def _procedural_reference(quote: str, marker: str | None) -> bool:
     if not marker or re.findall(r"\[[\d,; –-]+\]", quote) != [marker]:
         return False
@@ -147,13 +163,21 @@ def apply_guards(
 
     adopted = not ambiguous and any(item in _ADOPTION_TYPES for item in types)
     procedural = verified and section in {None, "method"} and _procedural_reference(quote, resolved_marker)
+    procedural = procedural or (verified and section in {None, "method", "experiments"}
+                                and _direct_reference(quote, resolved_marker))
+    extension = (verified and CitationType.METHOD_EXTENSION in types and section in {None, "method", "introduction"}
+                 and (resolved_marker or "").startswith("extension:")
+                 and re.findall(r"\[[\d,; –-]+\]", quote) == [resolved_marker.removeprefix("extension:")])
+    if extension:
+        procedural = True
+        note("相邻句确认作者提出方法，扩展编号与原文参考文献题名、作者及年份一致", "extension_bound")
     supported = adoption_supported(quote, target_title) or procedural
     if switches.other and adopted and not supported:
         # 只有 “Wang et al., 2020” 这类泛指线索时，不能确认采用对象；
         # 保留分类供人工复核，但不再按“方法采用”纳入。
         adopted = False
         note("句中缺少代表作专有线索，不能确认采用对象", "adoption_unsupported")
-    implementation = adopted and not section and _implementation_clause(quote, target_title)
+    implementation = adopted and (extension or (not section and _implementation_clause(quote, target_title)))
     if switches.other and adopted and not adoption_verb_present(quote) and section != "method" and not implementation:
         # “X proposes ...”只是方法描述，不等于后续研究采用了它。
         # 方法章节中的 “two RGATs capture ...” 这类句子允许没有 use/adopt 动词，

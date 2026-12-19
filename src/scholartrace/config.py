@@ -39,6 +39,7 @@ class TimeRange(_Model):
 
 
 class SelectionRules(_Model):
+    independent_search: bool = False
     representative_papers: int = Field(default=3, ge=1, le=20)
     candidates_per_paper: int = Field(default=100, ge=1, le=500)
     fulltext_checks_per_paper: int = Field(default=20, ge=1, le=200)
