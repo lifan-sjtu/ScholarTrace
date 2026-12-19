@@ -94,6 +94,9 @@ def _infer_stage(state: ResearchState) -> WorkflowStage:
 def build_context(config: Config, store: RunStore | None = None) -> ToolContext:
     """装配工具上下文；Semantic Scholar 可选，设置 S2_API_KEY 可显著提高限额。"""
 
+    from .llm.client import _load_dotenv_if_available
+
+    _load_dotenv_if_available()
     s2 = SemanticScholarClient(api_key=os.getenv("S2_API_KEY") or None)
     if config.agent.candidate_snapshot:
         from .providers.snapshot import SnapshotGraph

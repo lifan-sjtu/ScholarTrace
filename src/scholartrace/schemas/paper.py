@@ -17,6 +17,7 @@ class AuthorRef(SchemaBase):
     """论文作者的最小引用；author_id 为空表示尚未消歧。"""
 
     author_id: str | None = None
+    s2_id: str | None = None
     name: NonEmptyStr
 
 

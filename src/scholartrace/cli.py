@@ -306,6 +306,11 @@ def resume_run(args: argparse.Namespace) -> int:
     state = ResearchState.model_validate(checkpoint["state"])
     manifest_obj = RunManifest.model_validate(store.read_json("run_manifest.json"))
     previous_stop_reason = manifest_obj.stop_reason
+    calls = _read_jsonl(store, "tool_calls.jsonl")
+    if calls and calls[-1]["tool"] == "finish" and not calls[-1]["ok"]:
+        # Older controllers incorrectly marked rejected finish calls as complete.
+        manifest_obj.status = "failed"
+        previous_stop_reason = "rejected_finish"
     if manifest_obj.status == "completed":
         context = build_context(config, store=store)
         try:

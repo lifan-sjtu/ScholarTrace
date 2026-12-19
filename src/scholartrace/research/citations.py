@@ -15,7 +15,8 @@ from math import ceil
 from typing import Any
 
 from ..config import Config
-from ..providers import OpenAlexClient, SemanticScholarClient, short_id
+from ..providers import OpenAlexClient, ProviderError, SemanticScholarClient, short_id
+from ..providers.opencitations import citation_links, enrich_links
 from ..schemas import Citation, Paper, ReferenceStatus
 
 CITING_WORK_FIELDS = "id,doi,title,publication_year,cited_by_count,authorships,primary_location,type"
@@ -48,6 +49,7 @@ def slim_citing_work(work: dict[str, Any]) -> dict[str, Any]:
                 "name": name,
                 "author_id": f"openalex:{short_id(str(person_id))}" if person_id else None,
                 "orcid": orcid,
+                "s2_id": person.get("s2_id"),
                 "institutions": list(dict.fromkeys(institutions)),
             }
         )
@@ -138,6 +140,38 @@ def _select_citation_works(
     return selected[:limit]
 
 
+def name_key(name):
+    from .author_resolution import normalise
+
+    return normalise(name).replace(" ", "")
+
+
+def align_authors(left, right):
+    """Use only complete, unambiguous, ordered bylines on the same work."""
+    keys = [name_key(n) for n in left]
+    if not keys or len(set(keys)) != len(keys) or "" in keys:
+        return []
+    if keys != [name_key(a.get("name") or "") for a in right]:
+        return []
+    ids = [str(a.get("authorId") or "") for a in right]
+    return ids if all(ids) and len(set(ids)) == len(ids) else []
+
+
+def paper_key(paper):
+    if (paper.doi or "").lower().startswith("10.18653/v1/"):
+        return "ACL:" + paper.doi.split("/")[-1]
+    if paper.external_ids.get("arxiv"):
+        return "ARXIV:" + paper.external_ids["arxiv"][0]
+    return "DOI:" + paper.doi if paper.doi else (paper.external_ids.get("semantic_scholar") or [None])[0]
+
+
+def attach_byline(work, authors):
+    people = [(a.get("author") or {}) for a in work.get("authorships") or []]
+    ids = align_authors([a.get("display_name") or "" for a in people], authors)
+    for person, sid in zip(people, ids, strict=False):
+        person["s2_id"] = sid
+
+
 def team_relation(paper: Paper, work: dict, target_id: str | None, target_orcid: str | None):
     """Compare bylines on this edge. Missing IDs and name collisions cannot prove independence."""
     from .author_resolution import normalise
@@ -148,6 +182,12 @@ def team_relation(paper: Paper, work: dict, target_id: str | None, target_orcid:
     shared = sorted(original & citing)
     if target_id in citing or (target_orcid and any(short_id(a.get("orcid") or "") == short_id(target_orcid) for a in authors)):
         return "target_author", shared
+    original_s2 = {a.s2_id for a in paper.authors if a.s2_id}
+    citing_s2 = {a["s2_id"] for a in authors if a.get("s2_id")}
+    overlap = original_s2 & citing_s2
+    shared.extend(sorted("s2:" + sid for sid in overlap))
+    if any(a.author_id == target_id and a.s2_id in overlap for a in paper.authors):
+        return "target_author", shared
     if shared:
         return "shared_author", shared
 
@@ -155,10 +195,13 @@ def team_relation(paper: Paper, work: dict, target_id: str | None, target_orcid:
         return tuple(sorted(normalise(name).split()))
 
     names = {key(a.name) for a in paper.authors}
-    if (not authors or paper.incomplete_byline or target_id not in original or len(original) != len(paper.authors)
-            or len(citing) != len(authors) or len(authors) >= 100
-            or len(paper.authors) >= 100 or any(key(a["name"]) in names for a in authors)
-            or work.get("incomplete_byline") or work.get("sources") == ["semantic_scholar"]):
+    complete_oa = len(original) == len(paper.authors) and len(citing) == len(authors)
+    complete_s2 = len(original_s2) == len(paper.authors) and len(citing_s2) == len(authors)
+    if (not authors or paper.incomplete_byline or target_id not in original
+            or not (complete_oa or complete_s2) or len(authors) >= 100 or len(paper.authors) >= 100
+            or any(key(a["name"]) in names or name_key(a["name"]) in {name_key(b.name) for b in paper.authors}
+                   for a in authors)
+            or work.get("incomplete_byline")):
         return "unknown", []
     return "disjoint", []
 
@@ -179,6 +222,16 @@ def collect_candidate_citations(
     batch = CitationBatch()
     seen: set[tuple[str, str]] = set()
 
+    selection = config.run.selection
+    checks = {}
+    for wid in selection.check_citing_ids:
+        try:
+            record = openalex.get_work(wid)
+        except ProviderError:
+            continue
+        if short_id(record.get("id", "")) == wid:
+            checks[wid] = record
+    exhausted = False
     for paper in papers:
         openalex_ids = paper.external_ids.get("openalex") or []
         if not openalex_ids:
@@ -186,25 +239,47 @@ def collect_candidate_citations(
             continue
 
         fetch_limit = limit * 3 if config.run.selection.candidate_strategy == "mixed" else limit
-        openalex_works = openalex.list_citing_works(
-            openalex_ids[0],
-            from_year=start_year,
-            to_year=end_year,
-            per_page=min(100, max(fetch_limit, 1)),
-            max_pages=max(1, ceil(fetch_limit / min(100, max(fetch_limit, 1)))),
-        )
-        source_counts = {"openalex": len(openalex_works), "semantic_scholar": 0, "arxiv": 0}
-        works = list(openalex_works)
+        oa_status = "skipped_after_429" if exhausted else "ok"
+        works = []
+        if not exhausted:
+            try:
+                works = openalex.list_citing_works(
+                    openalex_ids[0], from_year=start_year, to_year=end_year,
+                    per_page=min(100, max(fetch_limit, 1)),
+                    max_pages=max(1, ceil(fetch_limit / min(100, max(fetch_limit, 1)))),
+                )
+            except ProviderError as exc:
+                oa_status = f"HTTP {exc.status}"
+                exhausted = exc.status == 429
+        for record in checks.values():
+            if openalex_ids[0] in {short_id(r) for r in record.get("referenced_works") or []}:
+                works.append({**record, "_check": True})
+        source_counts = {"openalex": len(works), "semantic_scholar": 0, "arxiv": 0}
+        oc_status, oc_raw = "disabled", 0
+        if "opencitations" in config.run.sources and paper.doi:
+            try:
+                oc_raw, links = citation_links(paper.doi)
+                extra = enrich_links(links, openalex, {short_id(w["id"]) for w in works})
+                source_counts["opencitations"] = len(extra)
+                works.extend(extra)
+                oc_status = "ok"
+            except ProviderError as exc:
+                oc_status = f"HTTP {exc.status}"
+        for work in works:
+            loc = work.get("primary_location") or {}
+            pdf = next((loc["pdf_url"] for loc in work.get("locations") or [] if loc.get("pdf_url")), None)
+            if not loc.get("pdf_url") and pdf:
+                work["primary_location"] = {**loc, "pdf_url": pdf}
+        works = [w for w in works if not w.get("publication_year") or start_year <= w["publication_year"] <= end_year]
         # Semantic Scholar provides a second citation graph. Merge it before
         # sampling so papers missing from OpenAlex can still be discovered.
         s2_status = "disabled"
-        s2_ids = paper.external_ids.get("semantic_scholar") or []
+        key = paper_key(paper)
         if semantic_scholar is not None:
             s2_status = "missing_identifier"
-        if semantic_scholar is not None and (paper.doi or s2_ids):
+        if semantic_scholar is not None and key:
             try:
-                key = f"DOI:{paper.doi}" if paper.doi else s2_ids[0]
-                s2_items = semantic_scholar.paper_citations(key, limit=min(100, fetch_limit))
+                s2_items = semantic_scholar.paper_citations(key, limit=min(500, fetch_limit * 2))
                 s2_status = "ok"
                 source_counts["semantic_scholar"] = len(s2_items)
                 for item in s2_items:
@@ -214,20 +289,42 @@ def collect_candidate_citations(
                     if citing.get("year") and not start_year <= citing["year"] <= end_year:
                         continue
                     ext = citing.get("externalIds") or {}
+                    url = (citing.get("openAccessPdf") or {}).get("url")
+                    if ext.get("ArXiv") and "arxiv" in config.run.sources:
+                        url = "https://arxiv.org/pdf/" + ext["ArXiv"]
+                    elif ext.get("ACL"):
+                        url = "https://aclanthology.org/" + ext["ACL"] + ".pdf"
                     works.append({
                         "id": f"s2:{citing.get('paperId') or ''}",
                         "doi": ext.get("DOI"),
                         "title": citing.get("title"),
                         "publication_year": citing.get("year"),
                         "cited_by_count": citing.get("citationCount") or 0,
-                        "authorships": [{"author": {"display_name": a.get("name")}} for a in citing.get("authors") or []],
-                        "primary_location": {"pdf_url": (citing.get("openAccessPdf") or {}).get("url")},
+                        "authorships": [{"author": {"display_name": a.get("name"), "s2_id": a.get("authorId")}} for a in citing.get("authors") or []],
+                        "primary_location": {"pdf_url": url},
                         "_source": "semantic_scholar",
+                        "_s2_authors": citing.get("authors") or [],
                     })
             except Exception as exc:  # noqa: BLE001 - optional source
                 s2_status = f"HTTP {exc.status}" if getattr(exc, "status", None) else type(exc).__name__
                 batch.notes.append(f"Semantic Scholar 召回失败：{type(exc).__name__}")
 
+        if semantic_scholar and key and hasattr(semantic_scholar, "paper_authors"):
+            try:
+                ids = align_authors([a.name for a in paper.authors], semantic_scholar.paper_authors(key))
+                for author, sid in zip(paper.authors, ids, strict=False):
+                    author.s2_id = sid
+            except ProviderError:
+                pass
+            for record in works:
+                if record.get("_check") and record.get("doi"):
+                    try:
+                        doi = record["doi"].removeprefix("https://doi.org/")
+                        meta = semantic_scholar.get_paper("DOI:" + doi, fields="title,authors,externalIds")
+                        if name_key(meta["title"]) == name_key(record["title"]):
+                            attach_byline(record, meta.get("authors") or [])
+                    except (ProviderError, KeyError):
+                        pass
         # Deduplicate within each citation graph first, then across graphs.
         unique = {}
         aliases = {}
@@ -244,6 +341,10 @@ def collect_candidate_citations(
             keys = [("id", uid)]
             if doi:
                 keys.append(("doi", doi))
+            url = (item.get("primary_location") or {}).get("pdf_url") or ""
+            arxiv = re.search(r"arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})", url, re.I)
+            if arxiv:
+                keys.append(("arxiv", arxiv[1]))
             if title and first and item.get("publication_year"):
                 keys.append(("title", title, first.casefold(), item["publication_year"]))
             match = next((aliases[k] for k in keys if k in aliases), None)
@@ -252,15 +353,22 @@ def collect_candidate_citations(
                 unique[uid] = match
             elif source in match["_sources"]:
                 within += 1
+                if item.get("_check"):
+                    match["_check"] = True
             else:
                 cross += 1
                 match["_sources"].append(source)
+                if item.get("_s2_authors"):
+                    attach_byline(match, item["_s2_authors"])
                 if not (match.get("primary_location") or {}).get("pdf_url"):
                     match["primary_location"] = item.get("primary_location") or {}
             for alias in keys:
                 aliases.setdefault(alias, match)
         batch.deduplicated_count += within + cross
         batch.stats[paper.paper_id] = {
+            "openalex_status": oa_status, "opencitations_status": oc_status, "opencitations_links": oc_raw,
+            "s2_byline": bool(paper.authors) and all(a.s2_id for a in paper.authors),
+            "s2_key": paper_key(paper), "checked_ids": [short_id(w["id"]) for w in works if w.get("_check")],
             "raw": source_counts, "s2_status": s2_status, "within": within, "cross": cross,
             "filtered": sum(source_counts.values()) - within - cross - len(unique),
             "unique": len(unique),
@@ -274,6 +382,7 @@ def collect_candidate_citations(
             work["_team"], work["_shared"] = team_relation(
                 paper, slim, target_id, config.target.orcid or getattr(resolved_author, "orcid", None)
             )
+        checked = [w for w in works if w.get("_check")]
         works = _select_citation_works(
             works,
             limit=limit,
@@ -284,6 +393,7 @@ def collect_candidate_citations(
             random_quota=config.run.selection.candidate_random,
             target_title=paper.title,
         )
+        works = (checked + [w for w in works if not w.get("_check")])[:limit]
         if config.run.selection.candidate_strategy == "mixed":
             # Keep all strata, prioritize accessible non-overlapping bylines for the PDF queue.
             tokens = _title_tokens(paper.title)
@@ -292,8 +402,11 @@ def collect_candidate_citations(
                 title = w.get("title") or ""
                 overlap = len(tokens & _title_tokens(title))
                 return (
+                    not w.get("_check"),
                     w["_team"] in {"shared_author", "target_author"},
                     not (w.get("primary_location") or {}).get("pdf_url"),
+                    not re.search(r"arxiv\.org/pdf|aclanthology\.org", (w.get("primary_location") or {}).get("pdf_url") or "", re.I),
+                    not re.search(r"arxiv\.org/pdf|aclanthology\.org|\.pdf($|\?)", (w.get("primary_location") or {}).get("pdf_url") or "", re.I),
                     bool(re.search(r"\b(survey|review)\b", title, re.I)),
                     not (overlap >= 3 and re.search(r"\b(?:syntax|syntactic|semantic|attention)\b", title, re.I)),
                     -(overlap + int(w["_team"] == "disjoint")),

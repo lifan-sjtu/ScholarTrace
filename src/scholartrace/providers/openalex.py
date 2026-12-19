@@ -31,6 +31,7 @@ class OpenAlexClient:
     def __init__(self, http: HttpClient | None = None, *, mailto: str | None = None) -> None:
         self._http = http or HttpClient(base_url=OPENALEX_BASE)
         self._mailto = mailto or DEFAULT_MAILTO
+        self._key = os.getenv("OPENALEX_API_KEY") or OPENALEX_API_KEY
 
     def close(self) -> None:
         self._http.close()
@@ -39,8 +40,8 @@ class OpenAlexClient:
         params = dict(kwargs)
         if self._mailto:
             params["mailto"] = self._mailto
-        if OPENALEX_API_KEY:
-            params["api_key"] = OPENALEX_API_KEY
+        if self._key:
+            params["api_key"] = self._key
         return params
 
     def _list_works(self, filters: list[str], *, per_page: int, max_pages: int, sort: str | None = None) -> list[dict[str, Any]]:
@@ -50,7 +51,7 @@ class OpenAlexClient:
         cursor = "*"
         for index in range(max_pages):
             paging: dict[str, Any] = (
-                {"cursor": cursor} if OPENALEX_API_KEY else {"page": index + 1}
+                {"cursor": cursor} if self._key else {"page": index + 1}
             )
             extra: dict[str, Any] = {"sort": sort} if sort else {}
             data = self._http.get_json(
@@ -66,7 +67,7 @@ class OpenAlexClient:
             page = list(data.get("results") or [])
             works.extend(page)
             cursor = (data.get("meta") or {}).get("next_cursor")
-            if not page or (OPENALEX_API_KEY and not cursor):
+            if not page or (self._key and not cursor):
                 break
         return works
 

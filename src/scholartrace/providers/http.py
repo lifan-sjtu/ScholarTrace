@@ -84,6 +84,8 @@ class HttpClient:
                             url=str(response.url),
                         ) from exc
                 last_error = f"HTTP {response.status_code}: {response.text[:200]}"
+                if response.status_code == 429 and "Insufficient budget" in response.text:
+                    raise ProviderError("HTTP 429: provider budget exhausted", status=429)
                 if response.status_code not in RETRYABLE_STATUS:
                     raise ProviderError(last_error, status=response.status_code, url=str(response.url))
             if attempt < self.max_retries:

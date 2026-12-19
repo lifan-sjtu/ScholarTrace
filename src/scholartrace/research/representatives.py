@@ -33,6 +33,8 @@ def paper_from_openalex(work: dict[str, Any], *, author_id: str | None = None) -
         authors.append(AuthorRef(author_id=ref_author_id, name=name))
 
     external_ids: dict[str, list[str]] = {"openalex": [openalex_id]}
+    if arxiv := (work.get("ids") or {}).get("arxiv"):
+        external_ids["arxiv"] = [short_id(arxiv)]
     if doi:
         external_ids["doi"] = [doi]
 

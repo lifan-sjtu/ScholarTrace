@@ -118,6 +118,7 @@ class ActionName(StrEnum):
     COLLECT_CITATIONS = "collect_citations"
     FIND_OPEN_VERSION = "find_open_version"
     MATCH_REFERENCE = "match_reference"
+    REVIEW_DOCUMENT = "review_document"
     LOCATE_CITATION = "locate_citation"
     EXPAND_CONTEXT = "expand_context"
     CLASSIFY_CITATION = "classify_citation"

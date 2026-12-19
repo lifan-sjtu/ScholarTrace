@@ -16,6 +16,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from ..core.state import ResearchState
 from ..research.synthesis import build_claims as _build_claims  # noqa: F401
+from ..research.synthesis import team_audit
 from ..schemas import Claim, CoverageSummary, VerificationStatus
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
@@ -45,6 +46,7 @@ def render_report(
     return template.render(
         state=state,
         verified=verified,
+        team_rows=team_audit(state).values(),
         citation_types=citation_types.most_common(),
         sentiments=sentiments.most_common(),
         generated_at=generated_at or datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S%z"),

@@ -1,0 +1,191 @@
+{
+  "run_id": "live-wide-1218c",
+  "per_target": {
+    "openalex:W3035529900": {
+      "openalex_status": "HTTP 429",
+      "opencitations_status": "ok",
+      "opencitations_links": 469,
+      "s2_byline": true,
+      "s2_key": "ACL:2020.acl-main.295",
+      "checked_ids": [],
+      "raw": {
+        "openalex": 0,
+        "semantic_scholar": 480,
+        "arxiv": 0,
+        "opencitations": 29
+      },
+      "s2_status": "ok",
+      "within": 3,
+      "cross": 1,
+      "filtered": 0,
+      "unique": 505,
+      "selected": 80
+    },
+    "openalex:W2998665041": {
+      "openalex_status": "skipped_after_429",
+      "opencitations_status": "ok",
+      "opencitations_links": 92,
+      "s2_byline": true,
+      "s2_key": "ARXIV:1908.05147",
+      "checked_ids": [
+        "W4285192067",
+        "W3162233300"
+      ],
+      "raw": {
+        "openalex": 2,
+        "semantic_scholar": 198,
+        "arxiv": 0,
+        "opencitations": 25
+      },
+      "s2_status": "ok",
+      "within": 0,
+      "cross": 21,
+      "filtered": 0,
+      "unique": 204,
+      "selected": 80
+    }
+  },
+  "raw": {
+    "openalex": 2,
+    "semantic_scholar": 678,
+    "arxiv": 0,
+    "opencitations": 54
+  },
+  "arxiv_role": "PDF host only",
+  "arxiv_documents": 12,
+  "arxiv_checked_quotes": 14,
+  "within": 3,
+  "cross": 22,
+  "filtered": 0,
+  "unique": 709,
+  "selected": 160,
+  "selected_primary_source": {
+    "semantic_scholar": 135,
+    "opencitations": 23,
+    "openalex": 2
+  },
+  "unique_citing_ids": 160,
+  "included_with_target_author": [],
+  "documents": 15,
+  "evidence": 21,
+  "checked_quotes": 21,
+  "errors": [],
+  "new_disjoint_adoptions": [
+    "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d"
+  ],
+  "rechecked_disjoint_adoptions": [
+    "openalex:W3162233300",
+    "openalex:W4285192067"
+  ],
+  "rejected_actions": 1,
+  "documents_per_target": {
+    "openalex:W3035529900": 8,
+    "openalex:W2998665041": 7
+  },
+  "adoption_checks": [
+    {
+      "evidence": "ev-0001",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 3,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0002",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 4,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0003",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 6,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0008",
+      "paper": "openalex:W3162233300",
+      "recheck": true,
+      "page": 4,
+      "relation": "disjoint",
+      "complete_openalex": true,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0011",
+      "paper": "openalex:W4285192067",
+      "recheck": true,
+      "page": 5,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    }
+  ],
+  "model": "deepseek-chat",
+  "candidate_snapshot": null,
+  "calls": 59,
+  "decisions": 32,
+  "classifications": 21,
+  "verifications": {
+    "insufficient": 4,
+    "verified": 5
+  },
+  "excluded": [],
+  "retained": 21,
+  "teams": {
+    "target_author": {
+      "label": "目标作者参与",
+      "candidate_edges": 2,
+      "verified_edges": 0,
+      "verified_quotes": 0,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "shared_author": {
+      "label": "有共同作者",
+      "candidate_edges": 17,
+      "verified_edges": 0,
+      "verified_quotes": 0,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "unknown": {
+      "label": "署名关系待核",
+      "candidate_edges": 13,
+      "verified_edges": 2,
+      "verified_quotes": 6,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "disjoint": {
+      "label": "未发现共同署名",
+      "candidate_edges": 128,
+      "verified_edges": 8,
+      "verified_quotes": 15,
+      "adoption_edges": 3,
+      "adoption_papers": [
+        "openalex:W3162233300",
+        "openalex:W4285192067",
+        "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d"
+      ],
+      "adoption_evidence": [
+        "ev-0001",
+        "ev-0002",
+        "ev-0003",
+        "ev-0008",
+        "ev-0011"
+      ]
+    }
+  }
+}

@@ -77,7 +77,7 @@ def audit(folder):
     return {
         "run_id": folder.name, "per_target": stats,
         "raw": {k: sum(r["raw"].get(k, 0) for r in stats.values())
-                for k in ("openalex", "semantic_scholar", "arxiv")},
+                for k in ("openalex", "semantic_scholar", "arxiv", "opencitations")},
         "arxiv_role": "PDF host only", "arxiv_documents": len(arxiv),
         "arxiv_checked_quotes": sum(e["document_id"] in arxiv and e["evidence_id"] in checked for e in evidence),
         **{k: sum(r[k] for r in stats.values()) for k in ("within", "cross", "filtered", "unique", "selected")},

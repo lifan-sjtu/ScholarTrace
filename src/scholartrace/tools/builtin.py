@@ -25,7 +25,7 @@ from ..research.author_resolution import (
     name_score,
     resolve_author_by_id,
 )
-from ..research.citations import collect_candidate_citations
+from ..research.citations import collect_candidate_citations, paper_key
 from ..research.classify import citation_reference_count, classify_text
 from ..research.fulltext import (
     PageText,
@@ -131,7 +131,7 @@ def _s2_context_evidence(ctx: ToolContext, state: Any, citing_paper_id: str) -> 
     if target.paper_id not in ctx.s2_contexts:
         try:
             ctx.s2_contexts[target.paper_id] = s2.paper_citation_contexts(
-                f"DOI:{target.doi}", limit=100
+                paper_key(target), limit=100
             )
         except Exception:  # noqa: BLE001 - S2 限流/网络失败不应阻断主流程
             ctx.s2_contexts[target.paper_id] = []
@@ -235,8 +235,9 @@ def _quote_targets_paper(
     """
 
     text = quote.lower()
-    if marker and any(_contains_marker(g, marker) for g in re.findall(r"\[[\d,; –-]+\]", quote)):
-        return True
+    if marker:
+        # A resolved numeric bibliography beats a shared method acronym.
+        return any(_contains_marker(g, marker) for g in re.findall(r"\[[\d,; –-]+\]", quote))
     if re.search(r"(?<![-\w])r-?gats?\b(?![+-])|relational graph attention", title, re.I) and re.search(
         r"(?<![-\w])r-?gats?\b(?![+-])|relational graph attention", text
     ):
@@ -261,6 +262,15 @@ def _quote_targets_paper(
         }
     ]
     return sum(1 for item in dict.fromkeys(words) if re.search(rf"\b{re.escape(item)}\b", text)) >= 3
+
+
+def distinct_mentions(mentions):
+    """Prefer the tighter span if a marker and a method name locate the same sentence."""
+    result = []
+    for item in sorted(mentions, key=lambda x: len(x.quote)):
+        if not any(m.page == item.page and item.start <= m.start and item.end >= m.end for m in result):
+            result.append(item)
+    return sorted(result, key=lambda x: (x.page, x.start))
 
 
 def _mention_rank(mention: Any, tokens: list[str]) -> tuple[int, int]:
@@ -521,6 +531,14 @@ class SearchPublicationsTool(_Tool):
         author = next((item for item in state.authors if item.author_id == author_id), None)
         if author is None:
             raise ValueError(f"作者尚未核验：{author_id}")
+        if ctx.config.run.selection.target_work_ids:
+            works = [ctx.openalex.get_work(wid) for wid in ctx.config.run.selection.target_work_ids]
+            works = [w for w in works if any(
+                "openalex:" + short_id((a.get("author") or {}).get("id") or "") == author_id
+                for a in w.get("authorships") or []
+            )]
+            ctx.author_works[author_id] = works
+            return works
         works = ctx.openalex.list_author_works(
             author_id.split(":", 1)[1],
             from_year=ctx.config.run.time_range.start_year,
@@ -677,6 +695,11 @@ class CollectCitationsTool(_Tool):
                 {"paper_id": paper.paper_id, "title": paper.title} for paper in remaining
             ],
         }
+        data["updates"] = [
+            {"collection": "representative_papers", "id": p.paper_id,
+             "patch": {"authors": [a.model_dump(mode="json") for a in p.authors]}}
+            for p in missing if any(a.s2_id for a in p.authors)
+        ]
         if not remaining:
             data["next_stage"] = WorkflowStage.FULLTEXT_ACQUISITION.value
         return ToolResult(tool=self.spec.name, ok=True, data=data)
@@ -687,7 +710,7 @@ class FindOpenVersionTool(_Tool):
         name="find_open_version",
         description=(
             "查找合法开放全文（OpenAlex OA / Unpaywall / S2），可批量下载并解析 PDF，写入 Document。"
-            "默认一次最多 5 篇，下载并发 3 路。"
+            "paper_ids 接受短编号 citation_id 列表（例如 cit-0001），默认一次最多 5 篇。"
         ),
         input_schema=_schema(
             {
@@ -710,7 +733,8 @@ class FindOpenVersionTool(_Tool):
         ids = [str(item) for item in raw] if isinstance(raw, list) and raw else []
         if not ids and arguments.get("paper_id"):
             ids = [str(arguments["paper_id"])]
-        ids = list(dict.fromkeys(item for item in ids if item))[:5]
+        by_citation = {c.citation_id: c.citing_paper_id for c in state.candidate_citations}
+        ids = list(dict.fromkeys(by_citation.get(item, item) for item in ids if item))[:5]
         if not ids:
             return ToolResult(tool=self.spec.name, ok=False, error="需要 paper_id 或 paper_ids")
 
@@ -734,7 +758,7 @@ class FindOpenVersionTool(_Tool):
             downloaded = {doc.paper_id for doc in state.documents}
             candidates = {cite.citing_paper_id for cite in state.candidate_citations}
             if not set(ids) <= candidates:
-                return ToolResult(tool=self.spec.name, ok=False, error="只能核查已召回的引用论文")
+                return ToolResult(tool=self.spec.name, ok=False, error="编号不存在，请传 citations 中的短编号，如 paper_ids=[\"cit-0001\"]")
             for pid in representatives:
                 linked = {c.citing_paper_id for c in state.candidate_citations if c.cited_paper_id == pid}
                 if len(linked & (downloaded | set(ids))) > cap:
@@ -824,6 +848,7 @@ class FindOpenVersionTool(_Tool):
                     url,
                     ctx.pdf_dir,
                     filename=f"{paper_id.replace(':', '_')}.pdf",
+                    timeout=25.0, max_retries=1,
                 ): (paper_id, url)
                 for paper_id, url in prepared
             }
@@ -852,7 +877,8 @@ class FindOpenVersionTool(_Tool):
                 pages = []
                 parse_status = ParseStatus.FAILED
             if not pages:
-                s2_evidence.extend(_s2_context_evidence(ctx, state, paper_id))
+                add_gap(paper_id, "PDF 无可解析正文")
+                continue
             ctx.pages[document_id] = pages
             ctx.text[document_id] = " ".join(page.text for page in pages)
             document = Document(
@@ -1068,6 +1094,11 @@ class LocateCitationTool(MatchReferenceTool):
             )
 
         pages = self._pages(document_id, state)
+        if not marker:
+            target = next((p for p in state.representative_papers if p.paper_id == paper_id), None)
+            ref = _match_reference_entry(pages, title, _first_surname(authors), year, doi=target.doi if target else None)
+            if ref:
+                marker = ref["marker"]
         needle_list = citation_needles(title, first_author_surname=_first_surname(authors), year=year)
         mentions = find_mentions(pages, needle_list, per_needle=3)
         tokens = _title_tokens(title)
@@ -1083,10 +1114,7 @@ class LocateCitationTool(MatchReferenceTool):
             if _quote_targets_paper(item.quote, title, _first_surname(authors), year, marker)
         ]
         # 去重后按出现顺序保留
-        unique: dict[tuple[int, int, int], object] = {}
-        for item in mentions:
-            unique.setdefault((item.page, item.start, item.end), item)
-        mentions = list(unique.values())
+        mentions = distinct_mentions(mentions)
         # 参考文献列表里的“作者-年份”不是正文引用，必须排除。
         cutoff = _reference_cutoff(pages)
         if cutoff is not None:
@@ -1404,6 +1432,40 @@ class ClassifyCitationTool(_Tool):
                 ]
             },
         )
+
+
+class ReviewDocumentTool(_Tool):
+    """One agent-selected document pair, separate model calls for each quotation."""
+
+    spec = ToolSpec(
+        name="review_document",
+        description="选择待处理的 document_id，按该文档的引用关系定位并逐句调用 LLM 分类。只传 document_id。",
+        input_schema=_schema({"document_id": {"type": "string"}}, ["document_id"]),
+        stages=(WorkflowStage.CITATION_ANALYSIS,),
+    )
+
+    def _run(self, arguments, state):
+        if not self.context.config.agent.strict_llm:
+            return ToolResult(tool=self.spec.name, ok=False, error="仅严格模式使用")
+        pair = next((item for item in state.pending_pairs() if item["document_id"] == arguments["document_id"]), None)
+        if not pair:
+            return ToolResult(tool=self.spec.name, ok=False, error="请选择 pending_pairs 中仍待处理的 document_id")
+        result = LocateCitationTool(self.context).run(
+            {"document_id": pair["document_id"], "paper_id": pair["cited_paper_id"]}, state
+        )
+        result.tool = self.spec.name
+        if not result.ok or result.data.get("no_op") or not result.data.get("evidence"):
+            return result
+        items = [Evidence.model_validate(row) for row in result.data["evidence"]]
+        local = state.model_copy(update={"evidence": [*state.evidence, *items]})
+        classifier = ClassifyCitationTool(self.context)
+        for item in items:
+            classified = classifier.run({"evidence_id": item.evidence_id}, local)
+            if classified.ok:
+                result.data["updates"].extend(classified.data["updates"])
+            else:
+                result.data.setdefault("pending_errors", []).append(item.evidence_id)
+        return result
 
 
 class VerifyScholarTool(_Tool):
@@ -1803,6 +1865,7 @@ def _sentence_bounds_for(text: str, start: int, end: int) -> tuple[int, int]:
 def default_registry(context: ToolContext | None = None) -> ToolRegistry:
     """注册全部工具；阶段限制按 TASK.md §4 的固定阶段划分。"""
 
+    strict = getattr(getattr(getattr(context, "config", None), "agent", None), "strict_llm", False)
     tools = [
         SearchAuthorTool(context),
         VerifyAuthorTool(context),
@@ -1814,6 +1877,7 @@ def default_registry(context: ToolContext | None = None) -> ToolRegistry:
         LocateCitationTool(context),
         ExpandContextTool(context),
         ClassifyCitationTool(context),
+        *([ReviewDocumentTool(context)] if strict else []),
         VerifyScholarTool(context),
         ReviseClaimTool(context),
         AddClaimTool(context),

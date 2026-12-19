@@ -48,11 +48,22 @@
 <table>
   {% for name, value in scope.items() %}<tr><th>{{ name }}</th><td>{{ value }}</td></tr>{% endfor %}
 </table>
-<p class="meta">代表作按被引次数降序选取；候选引用按配置策略抽样（每篇不超过配置上限）；全文核查数量受下载可得性限制。筛选规则与覆盖统计一并公开，未覆盖的引用不计入结论。</p>
+<p class="meta">代表作在配置的论文范围内按被引次数降序选取；候选引用按配置策略抽样（每篇不超过配置上限）；全文核查数量受下载可得性限制。筛选规则与覆盖统计一并公开，未覆盖的引用不计入结论。</p>
 {% else %}
 <p class="empty">未记录筛选范围。</p>
 {% endif %}
 
+<h3>署名核对与方法采用</h3>
+<table>
+  <thead><tr><th>署名关系</th><th>候选关系</th><th>有正文证据的关系</th><th>确认采用的论文数</th><th>采用证据</th></tr></thead>
+  <tbody>
+  {% for row in team_rows %}
+    <tr><td>{{ row.label }}</td><td>{{ row.candidate_edges }}</td><td>{{ row.verified_edges }}</td>
+    <td>{{ row.adoption_papers|length }}</td><td>{{ row.adoption_evidence|join("、") or "—" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="meta">在同一数据库中核对完整署名。无共同署名仅表明两份作者列表没有发现交集，不能排除既往合作。采用、扩展和复用按引用论文去重。</p>
 <h2>3. 结论与证据</h2>
 {% if state.claims %}
 <table>

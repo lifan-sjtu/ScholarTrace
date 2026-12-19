@@ -316,6 +316,8 @@ class Controller:
         if state.pending_pairs() or any(not e.reason for e in state.evidence):
             blocked.update({"find_open_version", "finish"})
         if not state.pending_pairs():
+            blocked.update({"locate_citation", "match_reference", "review_document"})
+        elif any(a["name"] == "review_document" for a in actions):
             blocked.update({"locate_citation", "match_reference"})
         if not any(not e.reason for e in state.evidence):
             blocked.add("classify_citation")
@@ -524,6 +526,7 @@ class Controller:
                     "reference_marker": cite.reference_marker,
                     "team_relation": cite.team_relation,
                     "title": cite.citing_title[:125],
+                    "recheck": cite.citing_paper_id.removeprefix("openalex:") in self.config.run.selection.check_citing_ids,
                 }
                 for cite in (state.candidate_citations if self.decision_source == "rule" else self._relevant_citations(state))
             ],
@@ -585,6 +588,11 @@ class Controller:
                     full.add(paper["paper_id"])
             context["citations"] = [c for c in context["citations"]
                                     if c["citing_paper_id"] not in downloaded and c["cited_paper_id"] not in full]
+            context["citations"] = [] if pending else context["citations"][:16]
+            context["pending_pairs"] = [{"document_id": item["document_id"], "cited_title": item["cited_title"]}
+                                        for item in pending]
+            if pending:
+                context["last_observation"] = {key: self._last_observation.get(key) for key in ("tool", "ok", "error")}
             context["pending_verifications"] = self._pending_verifications(state)
             context["candidate_snapshot"] = self.config.agent.candidate_snapshot
             context["selection"] = self.config.run.selection.model_dump()
@@ -714,6 +722,11 @@ class Controller:
         arguments = raw.get("arguments") or {}
         if not isinstance(arguments, dict):
             raise InvalidDecision("arguments 必须是对象")
+        expected = raw.get("expected_result")
+        if action == "finish" and "expected_result" in arguments:
+            arguments = arguments.copy()
+            nested = arguments.pop("expected_result")
+            expected = expected or str(nested)
         missing = [key for key in spec.spec.input_schema.get("required", []) if key not in arguments]
         if missing:
             raise InvalidDecision(f"缺少必填参数：{missing}")
@@ -725,7 +738,7 @@ class Controller:
             action=action,
             arguments=arguments,
             reason=str(raw.get("reason") or ""),
-            expected_result=raw.get("expected_result"),
+            expected_result=expected,
             decision_source=self.decision_source,
             # 模型做决定时看到的上一条观察（没有则为空）。
             observation_ids=[self._last_result_id] if getattr(self, "_last_result_id", None) else [],
@@ -802,6 +815,8 @@ class Controller:
     def _apply(self, state: ResearchState, decision: Decision, result: ToolResult) -> bool:
         """把工具观察合并进状态；返回是否产生集合增长/阶段变化。"""
 
+        if not result.ok:
+            return False
         data = result.data if isinstance(result.data, dict) else {}
         if decision.action == ActionName.FINISH.value and self._finish_blocked(state):
             self._last_observation = {

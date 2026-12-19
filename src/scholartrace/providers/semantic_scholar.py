@@ -29,6 +29,10 @@ class SemanticScholarClient:
         )
         return list(data.get("data") or [])
 
+    def paper_authors(self, paper_id: str) -> list[dict[str, Any]]:
+        result = self._http.get_json(f"/paper/{paper_id}/authors", {"fields": "name"})
+        return [] if result.get("next") else list(result.get("data") or [])
+
     def author_papers(self, author_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         data = self._http.get_json(
             f"/author/{author_id}/papers",

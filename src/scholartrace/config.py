@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 DEFAULT_CONFIG_PATH = Path("configs/default.yaml")
 
-KNOWN_SOURCES = frozenset({"openalex", "semantic_scholar", "arxiv", "dblp", "local_pdf"})
+KNOWN_SOURCES = frozenset({"openalex", "opencitations", "semantic_scholar", "arxiv", "dblp", "local_pdf"})
 
 
 class ConfigError(RuntimeError):
@@ -46,6 +46,8 @@ class SelectionRules(_Model):
     # 官方页面/ORCID 雇佣记录核验头衔；阈值公开可调，不作为结论依据。
     notable_h_index: int = Field(default=40, ge=1, le=500)
     # 明确不纳入代表作的论文 ID（例如全文不可得的高被引论文），选择时跳过。
+    target_work_ids: list[str] = Field(default_factory=list)
+    check_citing_ids: list[str] = Field(default_factory=list)
     exclude_paper_ids: list[str] = Field(default_factory=list)
     # 全文调度上限：每篇代表作最多下载多少篇全文；全局至少保留多少文档。
     fulltext_per_paper_cap: int = Field(default=20, ge=1, le=50)

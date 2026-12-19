@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from ..schemas import CitationType, Sentiment
@@ -77,6 +78,8 @@ def apply_guards(
 ) -> GuardOutcome:
     """按开关组合应用守卫，返回纳入结论及触发记录。"""
 
+    # Normalise PDF ligatures for matching only. Preserve the original excerpt for audit.
+    quote = unicodedata.normalize("NFKC", quote)
     switches = switches or GuardSwitches()
     triggered: list[str] = []
     parts: list[str] = [reason]
