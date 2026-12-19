@@ -610,6 +610,9 @@ class Controller:
             context["pending_verifications"] = self._pending_verifications(state)
             context["candidate_snapshot"] = self.config.agent.candidate_snapshot
             context["selection"] = self.config.run.selection.model_dump()
+            if actions is not None and state.candidate_citations:
+                context = {"finish_allowed": any(a["name"] == "finish" for a in actions),
+                           "coverage_deficits": self._coverage_deficits(state), **context}
         elif actions is not None:
             context["recommended_action"] = self._recommend(state, actions, context)
         return context
@@ -721,6 +724,19 @@ class Controller:
 
     # ---- 校验与执行 -----------------------------------------------------
 
+    def _coverage_deficits(self, state):
+        selection = self.config.run.selection
+        downloaded = {doc.paper_id for doc in state.documents}
+        deficits = {}
+        for paper in state.representative_papers:
+            linked = {c.citing_paper_id for c in state.candidate_citations if c.cited_paper_id == paper.paper_id}
+            missing = selection.min_documents_per_paper - len(downloaded & linked)
+            if missing > 0:
+                deficits[paper.paper_id] = missing
+        if len(downloaded) < selection.min_documents:
+            deficits["total"] = selection.min_documents - len(downloaded)
+        return deficits
+
     def _validate(self, raw: Any, state: ResearchState, step: int) -> Decision:
         if not isinstance(raw, dict):
             raise InvalidDecision("模型输出必须是 JSON 对象")
@@ -731,6 +747,8 @@ class Controller:
         if spec is None:
             raise InvalidDecision(f"未知工具：{action}")
         if self.config.agent.strict_llm and not self._available_actions(state, [{"name": action}]):
+            if action == "finish" and (missing := self._coverage_deficits(state)):
+                raise InvalidDecision(f"禁止 finish，全文覆盖未达标，仍缺篇数 {missing}。总数不能抵消单篇缺额。")
             raise InvalidDecision(f"当前没有适用该工具的任务：{action}")
         if state.stage not in spec.spec.stages:
             raise InvalidDecision(f"阶段 {state.stage.value} 不允许工具 {action}")

@@ -239,9 +239,20 @@ def _quote_targets_paper(
     text = re.sub(r"(?:https?://|(?:github\.)?com/)\S+", "", text)
     if not text.strip(" .0123456789"):
         return False
+    if marker.startswith("author-year:"):
+        local = marker.removeprefix("author-year:")
+        if not surname or not year or not re.fullmatch(rf"{year}[a-z]", local):
+            return False
+        # An explicit author-year label beats even an acronym in the same sentence.
+        labels = re.findall(rf"\b{re.escape(surname.lower())}\s+et\s+al\.?[,\s(]+({year}[a-z]?)\b", text)
+        if labels:
+            return set(labels) == {local}
+        marker = ""
     if marker:
-        # A resolved numeric bibliography beats a shared method acronym.
-        return any(_contains_marker(g, marker) for g in re.findall(r"\[[\d,; –-]+\]", quote))
+        # Parameter intervals in flattened tables are not reference ranges.
+        text = re.sub(r"\b(?:epochs?|batch size|max_seq_length|learning rate|range)\s*"
+                      r"\[\d+\s*[–-]\s*\d+\]", "", text)
+        return any(_contains_marker(g, marker) for g in re.findall(r"\[[\d,; –-]+\]", text))
     if re.search(r"(?<![-\w])r-?gats?\b(?![+-])|relational graph attention", title, re.I) and re.search(
         r"(?<![-\w])r-?gats?\b(?![+-])|relational graph attention", text
     ):
@@ -1129,12 +1140,18 @@ class LocateCitationTool(MatchReferenceTool):
             if ref:
                 marker = ref["marker"]
         needle_list = citation_needles(title, first_author_surname=_first_surname(authors), year=year)
+        local_year = marker.removeprefix("author-year:") if marker.startswith("author-year:") else ""
+        if local_year:
+            needle_list.extend(citation_needles("", first_author_surname=_first_surname(authors), year=local_year))
         mentions = find_mentions(pages, needle_list, per_needle=3)
         tokens = _title_tokens(title)
         if tokens:
-            # 标题信号只约束“作者-年份”命中；数字引用样式的正文标记里没有标题。
-            mentions = [item for item in mentions if _has_title_signal(item, pages, tokens)]
-        if marker:
+            # Only an exact local label can bypass the nearby title-word check.
+            mentions = [
+                item for item in mentions if _has_title_signal(item, pages, tokens)
+                or (local_year and local_year in item.quote.lower())
+            ]
+        if marker and not local_year:
             mentions.extend(_marker_mentions(pages, marker))
         # 短引必须真的指向本代表作，否则丢弃（防止标题泛词/参考列表误命中）
         mentions = [
@@ -1348,6 +1365,25 @@ def _classify(
     )
 
 
+def resolved_implementation_marker(pages, paper, quote):
+    """Resolve a single procedural citation using the PDF, independent of the model's rationale."""
+    if not pages or not paper or not paper.authors or not paper.year:
+        return None
+    if not re.search(r"\bfollowing\s+\[\d+\]", quote, re.I):
+        return None
+    surname = _first_surname([paper.authors[0].name])
+    ref = _match_reference_entry(pages, paper.title, surname, paper.year, paper.doi)
+    if not ref or not surname or not re.fullmatch(r"\[\d+\]", ref["marker"]):
+        return None
+    entry = ref["entry"]
+    title_words = re.findall(r"\w+", paper.title)
+    if len(title_words) < 4 or not re.search(r"[\W_]*".join(map(re.escape, title_words)), entry, re.I):
+        return None
+    if not re.search(rf"\b{re.escape(surname)}\b", entry, re.I) or str(paper.year) not in entry:
+        return None
+    return ref["marker"]
+
+
 class ClassifyCitationTool(_Tool):
     requires_context = False
 
@@ -1393,6 +1429,7 @@ class ClassifyCitationTool(_Tool):
         model_text = quote if not use_context or not context_text else quote + "\n[上下文] " + context_text
         target_title = ""
         target_cue = ""
+        paper = None
         for cite in state.candidate_citations:
             if cite.citation_id != evidence.citation_id:
                 continue
@@ -1427,6 +1464,9 @@ class ClassifyCitationTool(_Tool):
             section=evidence.section,
             target_title=target_title,
             verified=evidence.verification_status is VerificationStatus.VERIFIED,
+            resolved_marker=resolved_implementation_marker(
+                getattr(self.context, "pages", {}).get(evidence.document_id), paper, quote
+            ) if mode == "llm" else None,
             switches=GuardSwitches(
                 positive=use_guards,
                 allow_upgrade=mode != "llm",
@@ -1733,6 +1773,18 @@ def _match_reference_entry(
     if heading is None:
         return None
     tail = text[heading.end() :]
+    if surname and year and len(re.findall(r"\w+", title)) >= 4:
+        # A suffix belongs only to this bibliography. Require an adjacent full
+        # title and surname within the same author list, never just a year hit.
+        pattern = r"[\W_]*".join(map(re.escape, re.findall(r"\w+", title)))
+        matches = list(re.finditer(rf"\b({year}[a-z])\b[.,:\s]+{pattern}\b", tail, re.I))
+        if len(matches) == 1:
+            match = matches[0]
+            authors = re.split(r"\b(?:19|20)\d{2}[a-z]?\b", tail[max(0, match.start()-350):match.start()])[-1]
+            authors = re.split(r"(?<!\b[A-Z])\.\s+(?=[A-Z])", authors.strip().rstrip("."))[-1]
+            if re.search(rf"\b{re.escape(surname)}\b", authors, re.I):
+                return {"marker": "author-year:" + match[1].lower(), "entry": match[0],
+                        "page": _page_of(pages, heading.end() + match.start()), "score": 100}
     entries = _parse_reference_entries(tail)
     if not entries:
         return None
@@ -1791,7 +1843,17 @@ def _parse_reference_entries(tail: str) -> list[dict[str, Any]]:
                 }
             )
         return entries
+    # PDFs often flatten a numbered bibliography into one line. Only
+    # accept inline numbers in a consecutive sequence, not page counts.
     lines = list(re.finditer(r"(?m)^\s*(\d{1,3})\.\s+", tail))
+    sequence = []
+    for match in re.finditer(r"(?<!\S)(\d{1,3})\.\s+(?=[A-ZÀ-ÖØ-Þ])", tail):
+        if int(match[1]) == len(sequence) + 1:
+            sequence.append(match)
+    if len(sequence) >= 3 and len(sequence) > len(lines):
+        lines = sequence
+    elif len(lines) == 1 and len(tail) > 600:
+        return []
     for index, match in enumerate(lines):
         end = lines[index + 1].start() if index + 1 < len(lines) else len(tail)
         entries.append(

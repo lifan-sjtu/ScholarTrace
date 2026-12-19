@@ -190,7 +190,7 @@ def _looks_like_reference(text: str, start: int, end: int) -> bool:
     return bool(re.match(r"^\s*(19|20)\d{2}\s*[a-z]?\.", tail))
 
 
-def citation_needles(title: str, *, first_author_surname: str | None = None, year: int | None = None) -> list[str]:
+def citation_needles(title: str, *, first_author_surname: str | None = None, year: int | str | None = None) -> list[str]:
     """为一篇被引论文生成正文检索串：方法名、标题、短标题、第一作者+年份。"""
     needles: list[str] = []
     if title:

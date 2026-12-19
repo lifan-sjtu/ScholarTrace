@@ -365,3 +365,118 @@ def test_reject_wrong_pdf_without_rejecting_preprint_title_variations():
     assert pdf_title_conflict(title, "Supervised Word Sense Disambiguation with Neural Models " + body)
     assert not pdf_title_conflict(title, "Machine Comprehen- sion Models for Community Questions " + body)
     assert not pdf_title_conflict(title, "Scanned cover")
+
+
+def test_bibliography_local_year_requires_unique_title_and_surname():
+    from scholartrace.research.fulltext import PageText, citation_needles, find_mentions
+    from scholartrace.tools.builtin import _match_reference_entry, _quote_targets_paper
+
+    title = target().title
+    body = ("Earlier studies use graph models (Wang et al., 2020a). "
+            "Wang et al. (2020b) investigated continual learning. " + "Discussion. " * 30)
+    ref = "Kai Wang and Rui Wang. 2020a. " + title + ". In Proceedings."
+    pages = [PageText(1, body), PageText(2, "References " + ref + " S. Wang. 2020b. Other work.")]
+    match = _match_reference_entry(pages, title, "Wang", 2020)
+    assert match["marker"] == "author-year:2020a" and match["page"] == 2
+    hits = find_mentions(pages, citation_needles("", first_author_surname="Wang", year="2020a"))
+    assert hits and _quote_targets_paper(hits[0].quote, title, "Wang", 2020, match["marker"])
+    for bad in ("We use R-GAT (Wang et al., 2020b).", "Wang et al. (2020) use RGAT.",
+                "Wang et al. (2020a) and Wang et al. (2020b) use RGAT."):
+        assert not _quote_targets_paper(bad, title, "Wang", 2020, match["marker"])
+    for tail in (ref + " " + ref.replace("2020a", "2020c"), ref.replace("Wang", "Smith")):
+        assert not _match_reference_entry([pages[0], PageText(2, "References " + tail)], title, "Wang", 2020)
+
+
+def test_numeric_procedure_requires_exact_bibliography_and_citer():
+    from scholartrace.research.fulltext import PageText
+    from scholartrace.research.guards import apply_guards
+    from scholartrace.schemas import CitationType, Sentiment
+    from scholartrace.tools.builtin import resolved_implementation_marker
+
+    paper = target().model_copy(update={"year": 2020})
+    quote = "We construct the dependency graph following [15]."
+    body = "Discussion. " * 30 + quote + " References [15] K. Wang. 2020. "
+    tail = ". [16] A [17] B [18] C [19] D"
+    pages = [PageText(1, body + paper.title + tail)]
+    marker = resolved_implementation_marker(pages, paper, quote)
+    assert marker == "[15]"
+    assert not resolved_implementation_marker([PageText(1, body + "Other graph attention network" + tail)], paper, quote)
+
+    def accepted(text, section=None, ref=marker, label="method_adoption"):
+        return apply_guards(text, [CitationType(label)], Sentiment.NEUTRAL, "", section=section,
+                            target_title=paper.title, verified=True, resolved_marker=ref).included
+
+    assert accepted(quote)
+    assert not accepted(quote, section="related_work")
+    assert not accepted(quote, ref="[16]")
+    assert not accepted(quote, label="comparison")
+    assert not accepted(quote.replace("We construct", "We do not construct"))
+    assert not accepted(quote.replace("We", "They"))
+    assert not accepted(quote.replace("graph", "baseline graph"))
+    assert not accepted(quote.replace("[15]", "[15, 16]"))
+
+
+def test_total_coverage_cannot_mask_undercovered_paper():
+    from scholartrace.core.controller import Controller, InvalidDecision
+    from scholartrace.core.state import ResearchState
+    from scholartrace.prompts import build_decision_user_prompt
+    from scholartrace.schemas import Citation, Document, WorkflowStage
+
+    cfg = load_config("configs/pure_llm.yaml")
+    ctrl = Controller(config=cfg, registry=default_registry(), llm=None)
+    papers = [target(), target().model_copy(update={"paper_id": "openalex:W2"})]
+    state = ResearchState(run_id="trial", stage=WorkflowStage.CITATION_ANALYSIS, representative_papers=papers)
+    for i in range(27):
+        state.candidate_citations.append(Citation(citation_id=f"c{i}", source="semantic_scholar",
+                                                  cited_paper_id=papers[int(i >= 15)].paper_id,
+                                                  citing_paper_id=f"s2:{i}"))
+        if i < 25:
+            state.documents.append(Document(document_id=f"d{i}", paper_id=f"s2:{i}", parse_status="parsed"))
+    assert ctrl._coverage_deficits(state) == {"openalex:W2": 2}
+    with pytest.raises(InvalidDecision, match="W2.*2"):
+        ctrl._validate({"action": "finish"}, state, 1)
+    actions = [{"name": "review_document"}]
+    context = ctrl._context(state, actions)
+    assert not context["finish_allowed"]
+    assert context["coverage_deficits"] == {"openalex:W2": 2}
+    assert "禁止 finish" in build_decision_user_prompt(context, actions)
+    state.documents.extend(Document(document_id=f"d{i}", paper_id=f"s2:{i}") for i in (25, 26))
+    assert ctrl._coverage_deficits(state) == {}
+
+
+def test_dual_list_throttle_expands_independent_links(monkeypatch):
+    cfg = load_config("configs/pure_llm.yaml")
+
+    def limited(*args, **kwargs):
+        raise ProviderError("rate limited", status=429)
+
+    def get_work(wid):
+        return {"id": wid, "title": f"Graph model number {wid}", "publication_year": 2023}
+
+    links = {f"W{i}": f"openalex:W{i}" for i in range(100, 150)}
+    monkeypatch.setattr("scholartrace.research.citations.citation_links", lambda doi: (50, links))
+    oa = SimpleNamespace(list_citing_works=limited, get_work=get_work)
+    s2 = SimpleNamespace(paper_citations=limited)
+    batch = collect_candidate_citations([target()], config=cfg, openalex=oa, semantic_scholar=s2)
+    stats = batch.stats["openalex:W1"]
+    assert stats["raw"]["opencitations"] == 50
+    assert stats["s2_status"] == "HTTP 429"
+    assert stats["checked_ids"] == []
+    s2.paper_citations = lambda *args, **kwargs: []
+    normal = collect_candidate_citations([target()], config=cfg, openalex=oa, semantic_scholar=s2)
+    assert normal.stats["openalex:W1"]["raw"]["opencitations"] == 30
+
+
+def test_flattened_numbered_references_and_parameter_intervals():
+    from scholartrace.research.fulltext import PageText
+    from scholartrace.tools.builtin import _match_reference_entry, _quote_targets_paper
+
+    title = "SG-Net: Syntax-Guided Machine Reading Comprehension"
+    tail = ("1. Other, A. A machine comprehension survey. pp. 88. "
+            "2. Another, B. Reading comprehension with networks. "
+            "3. Zhang, Z.; Wu, Y.; Wang, R. " + title + ". 2020. 4. Further, C. Other.")
+    pages = [PageText(1, "Body. " * 100 + "References " + tail)]
+    assert _match_reference_entry(pages, title, "Zhang", 2020)["marker"] == "3."
+    for text in ("Batch size [8–128] 8", "MAX_SEQ_LENGTH [1–1000] 384", "Epochs [1–30] 5"):
+        assert not _quote_targets_paper(text, title, "Zhang", 2020, "11.")
+    assert _quote_targets_paper("Earlier work [8–12] uses attention.", title, "Zhang", 2020, "11.")

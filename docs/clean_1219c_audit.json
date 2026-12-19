@@ -1,0 +1,267 @@
+{
+  "run_id": "clean-1219c",
+  "per_target": {
+    "openalex:W3035529900": {
+      "openalex_status": "HTTP 429",
+      "opencitations_status": "ok",
+      "opencitations_links": 469,
+      "s2_byline": true,
+      "s2_key": "ACL:2020.acl-main.295",
+      "checked_ids": [],
+      "raw": {
+        "openalex": 0,
+        "semantic_scholar": 500,
+        "arxiv": 0,
+        "opencitations": 29
+      },
+      "s2_status": "ok",
+      "within": 3,
+      "cross": 1,
+      "filtered": 0,
+      "unique": 525,
+      "selected": 120
+    },
+    "openalex:W2998665041": {
+      "openalex_status": "skipped_after_429",
+      "opencitations_status": "ok",
+      "opencitations_links": 92,
+      "s2_byline": true,
+      "s2_key": "ARXIV:1908.05147",
+      "checked_ids": [],
+      "raw": {
+        "openalex": 0,
+        "semantic_scholar": 0,
+        "arxiv": 0,
+        "opencitations": 25
+      },
+      "s2_status": "HTTP 429",
+      "within": 0,
+      "cross": 0,
+      "filtered": 0,
+      "unique": 25,
+      "selected": 25
+    }
+  },
+  "raw": {
+    "openalex": 0,
+    "semantic_scholar": 500,
+    "arxiv": 0,
+    "opencitations": 54
+  },
+  "arxiv_role": "PDF host only",
+  "arxiv_documents": 19,
+  "arxiv_checked_quotes": 30,
+  "within": 3,
+  "cross": 1,
+  "filtered": 0,
+  "unique": 550,
+  "selected": 145,
+  "selected_primary_source": {
+    "semantic_scholar": 101,
+    "opencitations": 44
+  },
+  "unique_citing_ids": 145,
+  "included_with_target_author": [],
+  "pdf_title_conflicts": [],
+  "documents": 28,
+  "evidence": 43,
+  "checked_quotes": 42,
+  "errors": [],
+  "autonomy": {
+    "no_manual_selection": true,
+    "live_candidates": true,
+    "fresh_start": true,
+    "isolated_pdfs": true,
+    "model_selected_documents": true
+  },
+  "usable_documents": 28,
+  "reference_corrections": {
+    "cit-0130": [
+      "1.",
+      "16."
+    ],
+    "cit-0131": [
+      "1.",
+      "11."
+    ]
+  },
+  "non_fulltext_contexts": 1,
+  "post_run_guard_review": {
+    "disjoint_adoptions": {
+      "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d": [
+        {
+          "evidence": "ev-0001",
+          "page": 3
+        },
+        {
+          "evidence": "ev-0002",
+          "page": 4
+        },
+        {
+          "evidence": "ev-0003",
+          "page": 6
+        }
+      ],
+      "s2:dcffef7c94546389c02c837e0e9290039938b4d2": [
+        {
+          "evidence": "ev-0028",
+          "page": 4
+        }
+      ],
+      "s2:bd5d37404113c8802929ef63763116ae07175c10": [
+        {
+          "evidence": "ev-0030",
+          "page": 8
+        }
+      ]
+    },
+    "byline_groups": [
+      [
+        "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d"
+      ],
+      [
+        "s2:bd5d37404113c8802929ef63763116ae07175c10"
+      ],
+      [
+        "s2:dcffef7c94546389c02c837e0e9290039938b4d2"
+      ]
+    ],
+    "added_papers": [],
+    "removed_papers": []
+  },
+  "retained_fulltext_quotes": 38,
+  "disjoint_adoption_byline_groups": [
+    [
+      "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d"
+    ],
+    [
+      "s2:bd5d37404113c8802929ef63763116ae07175c10"
+    ],
+    [
+      "s2:dcffef7c94546389c02c837e0e9290039938b4d2"
+    ]
+  ],
+  "documents_with_verified_quotes": 21,
+  "new_disjoint_adoptions": [
+    "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+    "s2:bd5d37404113c8802929ef63763116ae07175c10",
+    "s2:dcffef7c94546389c02c837e0e9290039938b4d2"
+  ],
+  "rechecked_disjoint_adoptions": [],
+  "rejected_actions": 0,
+  "documents_per_target": {
+    "openalex:W3035529900": 15,
+    "openalex:W2998665041": 13
+  },
+  "adoption_checks": [
+    {
+      "evidence": "ev-0001",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 3,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0002",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 4,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0003",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 6,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0028",
+      "paper": "s2:dcffef7c94546389c02c837e0e9290039938b4d2",
+      "recheck": false,
+      "page": 4,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0030",
+      "paper": "s2:bd5d37404113c8802929ef63763116ae07175c10",
+      "recheck": false,
+      "page": 8,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    }
+  ],
+  "model": "deepseek-chat",
+  "candidate_snapshot": null,
+  "calls": 107,
+  "decisions": 53,
+  "classifications": 43,
+  "verifications": {
+    "insufficient": 6,
+    "verified": 8
+  },
+  "excluded": [
+    "ev-0040",
+    "ev-0041",
+    "ev-0042",
+    "ev-0043"
+  ],
+  "retained": 39,
+  "teams": {
+    "target_author": {
+      "label": "目标作者参与",
+      "candidate_edges": 0,
+      "verified_edges": 0,
+      "verified_quotes": 0,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "shared_author": {
+      "label": "有共同作者",
+      "candidate_edges": 3,
+      "verified_edges": 0,
+      "verified_quotes": 0,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "unknown": {
+      "label": "署名关系待核",
+      "candidate_edges": 21,
+      "verified_edges": 3,
+      "verified_quotes": 7,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "disjoint": {
+      "label": "未发现共同署名",
+      "candidate_edges": 121,
+      "verified_edges": 18,
+      "verified_quotes": 31,
+      "adoption_edges": 3,
+      "adoption_papers": [
+        "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+        "s2:bd5d37404113c8802929ef63763116ae07175c10",
+        "s2:dcffef7c94546389c02c837e0e9290039938b4d2"
+      ],
+      "adoption_evidence": [
+        "ev-0001",
+        "ev-0002",
+        "ev-0003",
+        "ev-0028",
+        "ev-0030"
+      ]
+    }
+  }
+}

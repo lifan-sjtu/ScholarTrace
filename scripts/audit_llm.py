@@ -9,9 +9,16 @@ from audit_recall import audit
 from scholartrace.config import load_config
 from scholartrace.pipeline import load_state
 from scholartrace.research.citations import name_key, team_relation
+from scholartrace.research.fulltext import extract_pages
 from scholartrace.research.synthesis import claim_problems, team_audit
 from scholartrace.storage.artifacts import RunStore
-from scholartrace.tools.builtin import _first_surname, _quote_targets_paper, distinct_mentions
+from scholartrace.tools.builtin import (
+    _first_surname,
+    _match_reference_entry,
+    _quote_targets_paper,
+    distinct_mentions,
+    resolved_implementation_marker,
+)
 
 
 def byline_groups(paper_ids, works):
@@ -116,9 +123,27 @@ def audit_llm(folder, *, report=False, autonomous=False):
     works = {w["paper_id"]: w for w in store.read_json("citing_works.json")}
     adoption_checks = []
     revised = {}
+    result["reference_corrections"] = {}
+    result["non_fulltext_contexts"] = sum(e.verification_status != "verified" for e in state.evidence)
+    documents = {doc.document_id: doc for doc in state.documents}
     excluded = []
     for edge in edges.values():
         items = [e for e in state.evidence if e.citation_id == edge.citation_id and e.offsets and e.quote]
+        if items and edge.reference_marker and edge.reference_marker.endswith("."):
+            paper = papers[edge.cited_paper_id]
+            pdf = documents.get(items[0].document_id)
+            if pdf and pdf.local_path and Path(pdf.local_path).is_file():
+                ref = _match_reference_entry(extract_pages(Path(pdf.local_path)), paper.title,
+                                             _first_surname([a.name for a in paper.authors]), paper.year, paper.doi)
+                updated = ref["marker"] if ref else None
+                if updated != edge.reference_marker:
+                    result["reference_corrections"][edge.citation_id] = [edge.reference_marker, updated]
+                    if updated:
+                        edge.reference_marker = updated
+                    else:
+                        excluded.extend(e.evidence_id for e in items)
+                        if any(e.included for e in items):
+                            errors.append(f"unresolved positive marker: {edge.citation_id}")
         if len(items) > 1:
             from types import SimpleNamespace
 
@@ -132,12 +157,17 @@ def audit_llm(folder, *, report=False, autonomous=False):
         edge = edges[e.citation_id]
         paper = papers[edge.cited_paper_id]
         if autonomous and e.verification_status == "verified" and edge.team_relation == "disjoint":
-            from scholartrace.research.guards import GuardSwitches, apply_guards
-
             # Re-evaluate only the verification gate on the original model labels.
             # Keep original outcomes and counts intact for the autonomous benchmark.
+            from scholartrace.research.guards import GuardSwitches, apply_guards
+
+            marker = None
+            if "following [" in (e.quote or "").lower() and e.document_id in documents:
+                marker = resolved_implementation_marker(
+                    extract_pages(Path(documents[e.document_id].local_path)), paper, e.quote
+                )
             outcome = apply_guards(e.quote or "", e.citation_types, e.sentiment, "", section=e.section,
-                                   target_title=paper.title, verified=True, switches=GuardSwitches(allow_upgrade=False))
+                                   target_title=paper.title, verified=True, resolved_marker=marker, switches=GuardSwitches(allow_upgrade=False))
             if outcome.adopted and outcome.included and _quote_targets_paper(
                 e.quote or "", paper.title, _first_surname([a.name for a in paper.authors]),
                 paper.year, edge.reference_marker or ""
@@ -197,6 +227,7 @@ def audit_llm(folder, *, report=False, autonomous=False):
             "added_papers": sorted(set(revised) - disjoint),
             "removed_papers": sorted(disjoint - set(revised)),
         }
+    result["retained_fulltext_quotes"] = sum(e.verification_status == "verified" for e in reviewed.evidence)
     result.update(disjoint_adoption_byline_groups=byline_groups(disjoint, works),
                   documents_with_verified_quotes=len({e.document_id for e in reviewed.evidence
                                                       if e.verification_status == "verified"}),

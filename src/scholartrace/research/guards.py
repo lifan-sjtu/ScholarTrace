@@ -84,6 +84,17 @@ def _implementation_clause(text: str, target_title: str) -> bool:
     return bool(re.search(layer, text, re.I) or re.search(step, text, re.I))
 
 
+def _procedural_reference(quote: str, marker: str | None) -> bool:
+    if not marker or re.findall(r"\[[\d,; –-]+\]", quote) != [marker]:
+        return False
+    if re.search(r"\b(?:not|never|without|baseline|compare\w*|instead|rather|unlike|survey|review)\b", quote, re.I):
+        return False
+    return bool(re.search(
+        rf"\bwe (?:obtain|construct|build|derive|compute|generate|encode) [\w -]{{5,100}} "
+        rf"following {re.escape(marker)}\s*[.;]?\s*$", quote, re.I
+    ))
+
+
 def apply_guards(
     quote: str,
     types: list[CitationType],
@@ -94,6 +105,7 @@ def apply_guards(
     target_title: str = "",
     verified: bool,
     switches: GuardSwitches | None = None,
+    resolved_marker: str | None = None,
 ) -> GuardOutcome:
     """按开关组合应用守卫，返回纳入结论及触发记录。"""
 
@@ -134,7 +146,9 @@ def apply_guards(
         note("句中并列引用过多，无法确认评价指向本代表作，不纳入正向结论", "ambiguous_attribution")
 
     adopted = not ambiguous and any(item in _ADOPTION_TYPES for item in types)
-    if switches.other and adopted and not adoption_supported(quote, target_title):
+    procedural = verified and section in {None, "method"} and _procedural_reference(quote, resolved_marker)
+    supported = adoption_supported(quote, target_title) or procedural
+    if switches.other and adopted and not supported:
         # 只有 “Wang et al., 2020” 这类泛指线索时，不能确认采用对象；
         # 保留分类供人工复核，但不再按“方法采用”纳入。
         adopted = False
@@ -147,7 +161,7 @@ def apply_guards(
         adopted = False
         note("句子仅描述方法，未出现采用/应用/扩展动词", "no_adoption_verb")
 
-    if switches.other and adopted and adoption_verb_present(quote):
+    if switches.other and adopted and adoption_verb_present(quote) and not procedural:
         clauses = re.split(
             r";|[.!?]\s+(?=[A-Z])|\b(?i:whereas|while|unlike|but|compared (?:to|with)|"
             r"in contrast to|outperform\w*|over (?:the )?(?:baseline )?|against)\b", quote
@@ -189,7 +203,7 @@ def apply_guards(
     included = (adopted and sentiment is not Sentiment.NEGATIVE) or (
         sentiment is Sentiment.POSITIVE and strong_positive
     )
-    if switches.other and included and not adoption_supported(quote, target_title):
+    if switches.other and included and not (adoption_supported(quote, target_title) or (procedural and adopted)):
         included = False
         note("评价对象缺乏代表作专有线索", "evaluation_unsupported")
     if included and not verified:

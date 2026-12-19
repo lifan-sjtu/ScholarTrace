@@ -255,22 +255,7 @@ def collect_candidate_citations(
             if openalex_ids[0] in {short_id(r) for r in record.get("referenced_works") or []}:
                 works.append({**record, "_check": True})
         source_counts = {"openalex": len(works), "semantic_scholar": 0, "arxiv": 0}
-        oc_status, oc_raw = "disabled", 0
-        if "opencitations" in config.run.sources and paper.doi:
-            try:
-                oc_raw, links = citation_links(paper.doi)
-                extra = enrich_links(links, openalex, {short_id(w["id"]) for w in works})
-                source_counts["opencitations"] = len(extra)
-                works.extend(extra)
-                oc_status = "ok"
-            except ProviderError as exc:
-                oc_status = f"HTTP {exc.status}"
-        for work in works:
-            loc = work.get("primary_location") or {}
-            pdf = next((loc["pdf_url"] for loc in work.get("locations") or [] if loc.get("pdf_url")), None)
-            if not loc.get("pdf_url") and pdf:
-                work["primary_location"] = {**loc, "pdf_url": pdf}
-        works = [w for w in works if not w.get("publication_year") or start_year <= w["publication_year"] <= end_year]
+        s2_works = []
         # Semantic Scholar provides a second citation graph. Merge it before
         # sampling so papers missing from OpenAlex can still be discovered.
         s2_status = "disabled"
@@ -294,7 +279,7 @@ def collect_candidate_citations(
                         url = "https://arxiv.org/pdf/" + ext["ArXiv"]
                     elif ext.get("ACL"):
                         url = "https://aclanthology.org/" + ext["ACL"] + ".pdf"
-                    works.append({
+                    s2_works.append({
                         "id": f"s2:{citing.get('paperId') or ''}",
                         "doi": ext.get("DOI"),
                         "title": citing.get("title"),
@@ -309,6 +294,26 @@ def collect_candidate_citations(
                 s2_status = f"HTTP {exc.status}" if getattr(exc, "status", None) else type(exc).__name__
                 batch.notes.append(f"Semantic Scholar 召回失败：{type(exc).__name__}")
 
+        oc_status, oc_raw = "disabled", 0
+        if "opencitations" in config.run.sources and paper.doi:
+            try:
+                oc_raw, links = citation_links(paper.doi)
+                # When both lists fail, use more of the independently verified
+                # OpenCitations links, bounded by the per-target candidate budget.
+                quota = min(120, max(30, limit)) if oa_status != "ok" and s2_status == "HTTP 429" else 30
+                extra = enrich_links(links, openalex, {short_id(w["id"]) for w in works}, limit=quota)
+                source_counts["opencitations"] = len(extra)
+                works.extend(extra)
+                oc_status = "ok"
+            except ProviderError as exc:
+                oc_status = f"HTTP {exc.status}"
+        for work in works:
+            loc = work.get("primary_location") or {}
+            pdf = next((loc["pdf_url"] for loc in work.get("locations") or [] if loc.get("pdf_url")), None)
+            if not loc.get("pdf_url") and pdf:
+                work["primary_location"] = {**loc, "pdf_url": pdf}
+        works = [w for w in works if not w.get("publication_year") or start_year <= w["publication_year"] <= end_year]
+        works.extend(s2_works)
         if semantic_scholar and key and hasattr(semantic_scholar, "paper_authors"):
             try:
                 ids = align_authors([a.name for a in paper.authors], semantic_scholar.paper_authors(key))
