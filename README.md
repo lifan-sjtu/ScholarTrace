@@ -8,13 +8,26 @@
 
 任务书见 [TASK.md](TASK.md)。
 
+## 引用调研工作台
+
+[三页操作手册](docs/ScholarTrace-操作手册.pdf) · [自主运行与审计记录](docs/strict_llm_run.md)
+
+在项目根目录激活 py311，安装依赖后执行以下命令。
+
+~~~powershell
+python -m pip install -e ".[dev]"
+python -m scholartrace.cli serve --port 8787
+~~~
+
+打开 [本机工作台](http://127.0.0.1:8787/)，选择课程样例或自定义学者。配置试跑不消耗模型额度。正式调研需要在项目根目录配置 .env，每次新建独立运行，完成后自动执行自主审计。运行与审计期间保持终端开启。
+
 ## 当前状态
 
 最新进度、最终运行数字、未解决问题和交付物清单见
 [docs/progress_and_issues.md](docs/progress_and_issues.md)。
 
 
-项目骨架已完成（P0 阶段）：
+项目主要模块包括
 
 - 数据契约冻结：Pydantic v2 模型 + 受控枚举（[docs/schemas.md](docs/schemas.md)）
 - 主控循环：显式状态机 + 阶段化工具白名单 + 预算/重试/停止原因
@@ -84,8 +97,8 @@ scripts\serve_ui.bat 9000     :: 指定端口
 python -m scholartrace.cli serve --port 8787
 ```
 
-打开 <http://127.0.0.1:8787/>：首页是所有运行的列表（可按 run_id / 停止原因过滤），
-点进任一运行即是可交互的证据看板——按代表作、用途、倾向、是否纳入筛选，
+打开 <http://127.0.0.1:8787/>：在左侧配置新调研，右侧切换运行记录、查看逐篇覆盖和决策。
+打开原始证据看板后可按代表作、用途、倾向、是否纳入筛选，
 点开证据看原文短引与上下文，另附结论表、覆盖率与决策记录。服务只监听 127.0.0.1，
 run_id 经过白名单校验。
 

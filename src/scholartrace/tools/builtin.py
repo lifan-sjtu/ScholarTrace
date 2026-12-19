@@ -598,6 +598,8 @@ class SelectPapersTool(SearchPublicationsTool):
         works = self._load_works(author_id, state)
         exclude = [str(item) for item in (arguments.get("exclude_paper_ids") or []) if item]
         limit = int(arguments.get("limit") or ctx.config.run.selection.representative_papers)
+        if ctx.config.agent.strict_llm:
+            limit = ctx.config.run.selection.representative_papers
         papers = select_representatives(
             works,
             limit=limit,

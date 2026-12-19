@@ -26,6 +26,7 @@ def _json_default(value: Any) -> Any:
 class LoggingLLM:
     def __init__(self, inner: LLMClient, store: RunStore | None = None, *, cache: bool = True) -> None:
         self.inner = inner
+        self.tool_budget = None
         self.store = store
         self.cache_enabled = cache and getattr(inner, "supports_generation", False)
         self.cache_path = store.run_dir / "llm_cache.json" if store is not None else None
@@ -84,6 +85,10 @@ class LoggingLLM:
             if self.store is not None:
                 self.store.append_jsonl("llm_responses.jsonl", record)
             return self.cache[key]
+        # The controller charges planning. Charge actual tool generations here,
+        # after cache lookup, including ranking and each individual classification.
+        if kind != "decide" and self.tool_budget is not None and self.supports_generation:
+            self.tool_budget.consume_llm()
         try:
             result = run()
             record["response"] = result

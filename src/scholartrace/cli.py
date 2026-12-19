@@ -180,6 +180,18 @@ def _apply_overrides(config: Config, args: argparse.Namespace) -> None:
         config.agent.planning_mode = args.planning_mode
 
 
+def _finish_research(store, state, manifest, controller):
+    config = controller.config
+    manifest.status = "completed"
+    if config.agent.strict_llm:
+        missing = controller._coverage_deficits(state)
+        if missing or len(state.representative_papers) < config.run.selection.representative_papers:
+            manifest.status = "failed"
+            state.stop_reason = f"insufficient_coverage: {missing}; {state.stop_reason}"
+    manifest.stop_reason = state.stop_reason
+    _write_outputs(store, state, manifest)
+
+
 def run_research(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     _apply_overrides(config, args)
@@ -281,9 +293,7 @@ def run_research(args: argparse.Namespace) -> int:
     finally:
         context.close()
 
-    manifest.status = "completed"
-    manifest.stop_reason = state.stop_reason
-    _write_outputs(store, state, manifest)
+    _finish_research(store, state, manifest, controller)
     print(f"[ScholarTrace] 运行 {run_id} {manifest.status}：{store.run_dir}（{state.stop_reason}）")
     return 2 if manifest.status == "failed" else 0
 
@@ -358,9 +368,7 @@ def resume_run(args: argparse.Namespace) -> int:
     finally:
         context.close()
 
-    manifest_obj.status = "completed"
-    manifest_obj.stop_reason = state.stop_reason
-    _write_outputs(store, state, manifest_obj)
+    _finish_research(store, state, manifest_obj, controller)
     print(f"[ScholarTrace] 恢复运行 {args.run_id} 结束：{state.stop_reason}")
     return 2 if manifest_obj.status == "failed" else 0
 

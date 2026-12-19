@@ -137,8 +137,8 @@ function renderOverview(){
   const m = DATA.manifest || {};
   const c = DATA.counts;
   $('#cards').innerHTML = [
-    ['代表作', c.papers], ['候选引用', c.citations], ['全文', c.documents], ['正文证据', c.evidence],
-    ['已核验', c.verified], ['纳入正向', c.included], ['身份核验', c.scholars], ['决策', c.decisions], ['模型调用', c.model_calls]
+    ['代表作', c.papers], ['候选引用', c.citations], ['全文', c.documents], ['证据记录', c.evidence],
+    ['已核验正文', c.verified], ['纳入正向', c.included], ['身份核验', c.scholars], ['决策', c.decisions], ['模型调用', c.model_calls]
   ].map(([l,n]) => `<div class="card"><div class="num">${n}</div><div class="lbl">${l}</div></div>`).join('');
   const cov = DATA.coverage || {};
   const metricRows = Object.entries(cov.metrics || {}).map(([k,v]) => {
@@ -441,6 +441,8 @@ def build_payload(store: RunStore) -> dict[str, Any]:
     evidence_by_citation: dict[str, int] = {}
     evidence_by_document: dict[str, int] = {}
     for row in evidence_rows:
+        if row["verification_status"] != "verified" or not row["document_id"]:
+            continue
         key = row["citation_id"] or ""
         evidence_by_citation[key] = evidence_by_citation.get(key, 0) + 1
         doc_key = row["document_id"] or ""
@@ -488,7 +490,8 @@ def build_payload(store: RunStore) -> dict[str, Any]:
                 "title": p.get("title") or "",
                 "year": p.get("year"),
                 "candidate_count": sum(1 for c in citation_rows if c["paper_id"] == pid),
-                "document_count": len({row["document_id"] for row in related if row["document_id"]}),
+                "document_count": len({row["citing_paper_id"] for row in citation_rows
+                                       if row["paper_id"] == pid and row["has_document"]}),
                 "evidence_count": len(related),
                 "verified_count": sum(1 for row in related if row["verification_status"] == "verified"),
                 "included_count": sum(1 for row in related if row["included"]),
@@ -608,7 +611,7 @@ def render_dashboard(store: RunStore, *, generated_at: datetime | None = None) -
   <div class="topbar">
     <label>运行 <select id="run-select"><option value="{run_id}">{run_id}</option></select></label>
     <label>想看什么 <select id="aspect"></select></label>
-    <span style="font-size:12px;opacity:.8">共 {payload['counts']['evidence']} 条正文证据 · {payload['counts']['decisions']} 条决策</span>
+    <span style="font-size:12px;opacity:.8">共 {payload['counts']['evidence']} 条原始记录 · {payload['counts']['verified']} 条已核验正文 · {payload['counts']['decisions']} 条决策</span>
   </div>
 </header>
 <main>

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -100,23 +102,24 @@ def download_pdf(
     for attempt in range(max_retries + 1):
         try:
             request = {"follow_redirects": True, "timeout": timeout, "headers": PDF_HEADERS}
-            if client is None:
-                with httpx.Client() as http:
-                    response = http.get(url, **request)
-            else:
-                response = client.get(url, **request)
-
-            if response.status_code >= 500:
-                raise ProviderError(f"PDF 服务端错误 {response.status_code}", status=response.status_code, url=url)
-            if response.status_code >= 400:
-                raise ProviderError(f"PDF 请求失败 {response.status_code}", status=response.status_code, url=url)
-            content = response.content
+            started = time.monotonic()
+            content = bytearray()
+            with (httpx.Client() if client is None else nullcontext(client)) as http:
+                with http.stream("GET", url, **request) as response:
+                    if response.status_code >= 400:
+                        raise ProviderError(f"PDF 请求失败 {response.status_code}", status=response.status_code, url=url)
+                    for chunk in response.iter_bytes():
+                        if time.monotonic() - started > timeout * 2:
+                            raise ProviderError("PDF 下载耗时过长", url=url)
+                        if len(content) + len(chunk) > max_bytes:
+                            raise ProviderError("PDF 文件过大", status=response.status_code, url=url)
+                        content.extend(chunk)
+                        if len(content) >= 4 and not content.startswith(b"%PDF"):
+                            raise ProviderError("响应不是 PDF 文件", status=response.status_code, url=url)
             if not content.startswith(b"%PDF"):
                 raise ProviderError("响应不是 PDF 文件", status=response.status_code, url=url)
             if len(content) < 20_000:
                 raise ProviderError(f"PDF 文件过小（{len(content)} 字节）", url=url)
-            if len(content) > max_bytes:
-                raise ProviderError(f"PDF 文件过大（{len(content)} 字节）", url=url)
 
             path.write_bytes(content)
             return path, hashlib.sha256(content).hexdigest()
@@ -127,8 +130,6 @@ def download_pdf(
         except (httpx.HTTPError, OSError) as exc:  # 网络抖动重试
             last_error = exc
         if attempt < max_retries:
-            import time
-
             time.sleep(1.5 * (2**attempt))
     raise ProviderError(str(last_error) or "PDF 下载失败", url=url)
 

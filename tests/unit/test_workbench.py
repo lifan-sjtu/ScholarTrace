@@ -1,0 +1,86 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from scholartrace.config import load_config
+from scholartrace.core.budget import BudgetExhausted
+from scholartrace.core.controller import Controller
+from scholartrace.llm.logged import LoggingLLM
+from scholartrace.reporting.workbench import configure, details
+
+DATA = dict(profile="course", papers=2, minimum=1, cap=3, candidates=20,
+            start=2015, end=2026, calls=80, mode="dry")
+
+
+def test_clean_custom_profile(tmp_path):
+    cfg = configure(dict(DATA, profile="custom", name="A B", aid="A456", institution="X"), tmp_path)
+    assert cfg.target.openalex_id == "A456" and cfg.target.affiliations == ["X"]
+    assert cfg.run.selection.target_work_ids == [] and cfg.run.selection.check_citing_ids == []
+    assert cfg.agent.strict_llm and cfg.classification.mode == "llm" and cfg.agent.candidate_snapshot is None
+    assert cfg.run.selection.min_documents == 2
+    assert cfg.run.budget.max_llm_calls == 80
+
+
+@pytest.mark.parametrize("change", [dict(minimum=4), dict(candidates=2), dict(start=2025),
+                                    dict(profile="custom", name="No ID"), dict(calls=1001)])
+def test_invalid_job_rejected(change, tmp_path):
+    with pytest.raises(ValueError):
+        configure(dict(DATA, **change), tmp_path)
+
+
+def test_failed_audit_does_not_promote_results(tmp_path):
+    (tmp_path / "llm_audit.json").write_text(json.dumps({"autonomy": {"fresh": True}, "errors": ["failed"]}))
+    (tmp_path / "reviewed_report.html").touch()
+    result = details(tmp_path)
+    assert result["groups"] is None and result["audit"] == "failed"
+    assert "reviewed_report.html" not in result["files"]
+
+
+def test_strict_budget_charges_tool_calls():
+    cfg = load_config("configs/pure_llm.yaml")
+    cfg.run.budget.max_llm_calls = 2
+    llm = LoggingLLM(SimpleNamespace(supports_generation=True, complete_json=lambda **kw: {}), cache=False)
+    ctrl = Controller(config=cfg, registry=None, llm=llm)
+    ctrl.budget.consume_llm()
+    llm.complete_json(system="rating", user="quote")
+    with pytest.raises(BudgetExhausted):
+        llm.complete_json(system="ranking", user="second")
+    assert ctrl.budget.used.llm_calls == 2
+
+
+def test_stream_download_limits_and_borrowed_client(tmp_path):
+    import httpx
+
+    from scholartrace.providers import ProviderError
+    from scholartrace.research.fulltext import download_pdf
+
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, content=b"%PDF" + b"A" * 21000))
+    with httpx.Client(transport=transport) as client:
+        with pytest.raises(ProviderError, match="过大"):
+            download_pdf("https://example.org/paper", tmp_path, client=client, max_bytes=20000)
+        assert not list(tmp_path.iterdir())
+        path, _ = download_pdf("https://example.org/paper", tmp_path, client=client)
+        assert path.stat().st_size == 21004 and not client.is_closed
+
+
+def test_strict_incomplete_scope_cannot_be_completed(monkeypatch):
+    from scholartrace import cli
+
+    config = load_config("configs/pure_llm.yaml")
+    state = SimpleNamespace(representative_papers=[1, 2], stop_reason="finish")
+    ctrl = SimpleNamespace(config=config, _coverage_deficits=lambda _: {"p1": 2})
+    manifest = SimpleNamespace()
+    monkeypatch.setattr(cli, "_write_outputs", lambda *args: None)
+    cli._finish_research(None, state, manifest, ctrl)
+    assert manifest.status == "failed" and "p1" in manifest.stop_reason
+
+
+def test_rejected_download_prompt_repeats_hard_budget():
+    from scholartrace.prompts import build_decision_user_prompt
+
+    ctx = {"finish_allowed": False, "papers": [{"paper_id": "p1", "remaining_downloads": 3}],
+           "last_observation": {"ok": False, "error": "最多再下载 3 篇"}}
+    text = build_decision_user_prompt(ctx, [{"name": "find_open_version"}])
+    assert '下载硬上限' in text and '"p1": 3' in text
+    assert text.endswith("最多再下载 3 篇")

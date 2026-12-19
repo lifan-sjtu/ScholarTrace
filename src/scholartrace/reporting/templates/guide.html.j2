@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScholarTrace 操作手册</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#17334b;background:#eef4f7;font:16px/1.7 "Microsoft YaHei",sans-serif}
+section{margin:24px auto;background:white;width:min(860px,96%);padding:5%;border-radius:14px}
+header{font:600 19px Georgia;color:#007765;border-bottom:2px solid #007765;padding-bottom:10px}
+header span{float:right;font:14px Consolas}h1{font-size:29px;line-height:1.4}h2{font-size:19px;margin:22px 0 6px}
+p{margin:6px 0 10px}pre,aside{background:#edf5f7;padding:14px;border-radius:8px}pre,code{font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap}aside{border-left:4px solid #007765}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #d5e3ea}th{color:#007765}td:first-child{width:25%}
+a{color:#007765}li{margin:6px 0}footer{margin-top:24px;font-size:13px;color:#526a7d}
+@page{size:A4;margin:17mm}
+@media print{body{background:white;font-size:11pt}section{width:100%;padding:0;margin:0;break-after:page}section:last-child{break-after:auto}pre,code{font-size:10pt}h1{font-size:21pt}h2{font-size:14pt}}
+</style></head><body>
+<section><header>ScholarTrace <span>01 / 03</span></header>
+<h1>引用调研工作台操作手册</h1>
+<p>适用于 Windows 与 Python 3.11。用一位学者的代表作查找后续论文，核对正文和引用者身份，最后导出中文报告与证据。</p>
+<h2>首次准备</h2>
+<p>在项目根目录打开 Anaconda Prompt，执行以下命令。已有 py311 环境可直接激活。</p>
+<pre>conda activate py311
+python -m pip install -e ".[dev]"
+if not exist .env copy .env.example .env</pre>
+<p>用文本编辑器打开项目中的 <code>.env</code>，填写服务提供方的 <code>LLM_BASE_URL</code>、<code>LLM_MODEL</code> 和 <code>LLM_API_KEY</code>。可选填 <code>OPENALEX_API_KEY</code>、<code>S2_API_KEY</code>。配置后重启服务。不要把密钥放进表单、截图或提交材料。</p>
+<h2>打开工作台</h2>
+<p>在这台电脑上可双击 <code>scripts\serve_ui.bat</code>。也可以在已激活环境的项目根目录执行以下命令。</p>
+<pre>python -m scholartrace.cli serve --port 8787</pre>
+<p>浏览器访问 <a href="http://127.0.0.1:8787/">http://127.0.0.1:8787/</a>。保留终端窗口，等调研和审计均结束后再按 Ctrl+C 关闭服务。端口被占用时可改为 9000，浏览器地址同步修改。</p>
+<h2>首次演示</h2>
+<ol><li>在右上方选择本机已有的运行记录。已有数据可直接查看，无需模型额度。新安装没有运行记录时先做配置试跑。</li>
+<li>选择“课程样例 · 王瑞”，点击“配置试跑”。看到“配置试跑通过”表示配置与工具能加载。试跑不验证联网状况或密钥有效性。</li>
+<li>确认年份与预算后点击“开始调研”，在弹窗中确认。每次都会创建新的运行编号。界面每 4 秒检查进度，单次检索或模型调用可能持续更久。</li></ol>
+<aside>每个服务一次启动一个任务。关闭浏览器标签不会取消后台任务。运行期间请勿关闭服务或重复启动。</aside>
+</section>
+<section><header>ScholarTrace <span>02 / 03</span></header>
+<h1>选择研究范围，核查证据</h1>
+<h2>设置参数</h2>
+<table><tr><th>项目</th><th>填写方法</th></tr>
+<tr><td>课程样例</td><td>固定上海交通大学王瑞的两篇 2020 年代表作 R-GAT 和 SG-Net。实时核验署名，模型自主选择后续引用论文。</td></tr>
+<tr><td>自定义学者</td><td>建议填写英文姓名、机构和 OpenAlex 作者 ID。机构与 ID 至少填一项。按被引量、年份、文献类型和去重规则筛选 1 至 5 篇代表作。重名时先核实作者 ID。</td></tr>
+<tr><td>小范围验证</td><td>每篇候选 20，最少全文 1，最多全文 3，调用上限 80。适合检查流程，结果受样本限制。</td></tr>
+<tr><td>正式调查</td><td>默认每篇候选 120，最少全文 12，最多全文 18，调用上限 600。最低全文数不能超过最高值，最高值不能超过候选量。逐篇和总量均需达标。</td></tr>
+<tr><td>调用预算</td><td>展开“调用预算与数据源”。严格模式计规划、排序和逐句分类的逻辑调用。网络重试与计费 token 另计。步骤和检索上限见配置文件。</td></tr></table>
+<h2>读懂右侧结果</h2>
+<p>先核对运行编号、模型和审计状态。左侧改参数只影响新任务。每行展示一篇代表作的候选关系、解析全文数、正文短引条数、无共同署名且确认采用的论文数。同一篇可有多条引文。</p>
+<p>“采用署名组”仅在自主审计通过后显示。共享作者 ID 或规范化同名的论文会合并。署名无交集不能证明双方从未合作。正面评价、比较基线和方法采用分别判断。</p>
+<h2>回到原文</h2>
+<ol><li>打开“原始证据看板”，按代表作、引用用途、倾向及是否纳入筛选。记下证据编号、引用论文、PDF 页码和短引。</li>
+<li>打开引用 PDF，核对前后文、参考文献编号和题名。检查动作主体是引用者还是原作者，以及是否仅作比较。</li>
+<li>查看“身份核验”和“决策过程”。共同署名只能说明参与论文，不能据此把文中的评价归于某位学者个人。</li></ol>
+</section>
+<section><header>ScholarTrace <span>03 / 03</span></header>
+<h1>导出、复核和故障处理</h1>
+<p>项目根目录下的 <code>outputs/runs/&lt;运行编号&gt;/</code> 保存每次运行。正式调研成功后工作台会自动执行自主审计。</p>
+<table><tr><th>材料</th><th>用途</th></tr>
+<tr><td>原始报告</td><td><code>research_report.html</code> 保留系统首次生成的结论。若运行未完成，只能用于排查。</td></tr>
+<tr><td>复核报告</td><td><code>reviewed_report.html</code> 根据审计保留的证据生成。核对剔除项及原文后再引用。</td></tr>
+<tr><td>证据 CSV</td><td><code>evidence.csv</code> 记录原始证据，包含未纳入和证据不足项。按证据编号关联报告，核对审计的 excluded 字段。</td></tr>
+<tr><td>审计与决策</td><td><code>llm_audit.json</code> 记录自主性、召回数、署名分组及错误。<code>decision_log.jsonl</code> 每行记录一次决策。浏览器直接显示 JSON 时按 Ctrl+S 保存。</td></tr></table>
+<h2>常见情况</h2>
+<p><b>配置通过但调研失败</b>　展开“停止原因”，检查终端、模型接口地址与额度。网络限流时查看 <code>recall.json</code> 各来源状态，稍后重新发起新任务。不同时间的检索量会变化。</p>
+<p><b>全文覆盖不足</b>　检查每篇代表作的可用 PDF、年份范围和候选量。必要时提高候选量或选择更小的验证范围。不可获取的全文与数据库摘要不能作为已核查正文。</p>
+<p><b>已完成但未通过审计</b>　查阅审计文件中的 errors。可在项目根目录运行下列命令重新核对已有产物，将 RUN_ID 换成实际编号。命令不续跑 Agent。</p>
+<pre>python scripts/audit_llm.py outputs/runs/RUN_ID --autonomous</pre>
+<p><b>任务长时间无变化</b>　观察服务窗口和运行目录的日志更新时间。服务意外退出时旧记录可能仍标为运行中。先确认进程是否仍在运行，再决定是否新建调研。</p>
+<aside>提交建议包括中文报告、原始证据表、决策日志、审计摘要以及误判说明。单独记录人工复核意见，保留原始结果。不要打包 .env 或整份缓存目录。</aside>
+<footer>ScholarTrace · 课程项目操作指南　2026 年 12 月</footer>
+</section></body></html>

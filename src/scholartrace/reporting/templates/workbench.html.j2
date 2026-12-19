@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ScholarTrace · 引用调研工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6fa;color:#172e47;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+header{background:#102942;color:white}nav,main{width:min(1240px,94%);margin:auto}
+nav,.row,.tools,.brand{display:flex;align-items:center;gap:12px}nav,.row{justify-content:space-between}
+nav{height:70px}.brand{font:600 24px Georgia}.brand span{font:14px "Microsoft YaHei";color:#bfd0e1;border-left:1px solid #50708c;padding-left:16px}
+nav a{color:#d6e5f3}main{display:grid;grid-template-columns:334px minmax(0,1fr);gap:24px;padding:28px 0}
+aside,article{min-width:0}form,.panel{background:white;border:1px solid #dae3ec;border-radius:16px;padding:22px;box-shadow:0 4px 16px #10294205}
+h1,h2,p{margin:0}h1{font-size:23px}h2{font-size:17px}small,.muted,label,summary{color:#536980}small{font-size:12px}
+fieldset{border:none;padding:0;margin:18px 0;min-width:0}legend{font-weight:600;margin-bottom:9px;padding:0}
+input,select,button,.button{font:inherit;color:inherit;background:white;min-width:0;border:1px solid #cbd8e3;border-radius:8px;padding:9px 10px}
+select,input{width:100%;color:#132e48;margin-top:5px}input:disabled{background:#eff3f7}
+label{display:block;font-size:13px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+button,.button,select,summary{cursor:pointer}button:hover,.button:hover{border-color:#007967;color:#006353;background:#eefbf8}
+.primary{background:#007765;color:white;border-color:#007765;font-weight:600}button:disabled{opacity:.55;cursor:wait}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #33b8b1;outline-offset:2px}
+a{text-decoration:none;color:#08665d}.tools{flex-wrap:wrap;gap:8px}.tools button{flex:1}
+#sample{background:#f1f6fa;padding:11px 13px;border-radius:8px;margin-top:10px}#custom label{margin-top:10px}
+summary{padding:6px 0 10px}form .tools{margin:16px 0 10px}#error,.warn{color:#9a4408;margin-top:10px;overflow-wrap:anywhere}
+#runs{width:min(52%,300px);margin:0;font:14px Consolas,monospace}
+#state{padding:11px 0 17px}#state b{color:#007765}
+.panel{margin-bottom:16px}.panel h2{margin-bottom:13px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
+.stats div{padding-left:14px;border-left:3px solid #b6d4e2}.stats div:last-child{border-color:#009584}
+.stats strong{font:600 29px/1.2 Consolas,monospace;display:block}
+.paper{border-top:1px solid #e3ebf3;padding:16px 0 8px}.paper b{font:600 17px/1.35 Georgia,serif}
+.track{display:grid;grid-template-columns:1fr 26px 1fr 26px 1fr 26px 1fr;align-items:center;margin:12px 0 4px;text-align:center}
+.track span{padding:9px 2px;background:#ecf3fa;color:#385672;border-radius:8px;font-size:13px}.track span:last-child{background:#dcf5ed;color:#006354}
+.track i{height:2px;background:#b1c6d6;position:relative}.track i:after{content:"";border:solid #89a8bd;border-width:2px 2px 0 0;width:6px;height:6px;position:absolute;top:-3px;right:2px;transform:rotate(45deg)}
+.track em{font:600 17px Consolas,monospace;margin-left:5px}.panel .tools{margin-top:12px}
+.step{border-left:2px solid #d4e4ec;padding:0 0 14px 18px;margin-left:5px;position:relative;overflow-wrap:anywhere}
+.step:before{position:absolute;content:"";width:9px;height:9px;background:#008878;border-radius:50%;left:-6px;top:6px}
+.step b{font:600 14px Consolas,monospace;color:#00675e}.step p{color:#415973;margin-top:3px}
+#reason{overflow-wrap:anywhere}#reason details{margin-top:12px}.empty{padding:36px 4px;color:#536980}
+@media(max-width:850px){main{grid-template-columns:1fr}.brand span{display:none}form,.panel{padding:17px}main{padding:16px 0;gap:18px}}
+@media(max-width:520px){.stats{grid-template-columns:1fr 1fr}.track{grid-template-columns:1fr 12px 1fr 12px 1fr 12px 1fr}.track em{display:block;margin:2px 0}.brand{font-size:20px}h1{font-size:19px}}
+</style></head><body>
+<header><nav><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M7 8H18L29 18L18 28H7M7 8V28" fill="none" stroke="#79dfca" stroke-width="2"/><g fill="#fff"><circle cx="7" cy="8" r="4"/><circle cx="7" cy="28" r="4"/><circle cx="29" cy="18" r="4"/></g></svg>ScholarTrace <span>引用调研工作台</span></div><a href="/guide" target="_blank">操作指南 ↗</a></nav></header>
+<main><aside><form id="job">
+<div class="row"><h2>新建调研</h2><small>纯 LLM Agent</small></div>
+<fieldset><legend>研究对象</legend>
+<select name="profile" aria-label="研究对象"><option value="course">课程样例 · 王瑞</option><option value="custom">自定义学者</option></select>
+<div id="sample">上海交通大学 · Rui Wang<br><small>R-GAT 与 SG-Net · 在线核验署名</small></div>
+<div id="custom" hidden><label>学者姓名（推荐英文）<input name="name" maxlength="100"></label><label>所属机构<input name="institution" maxlength="100"></label><label>OpenAlex 作者 ID<input name="aid" pattern="A[0-9]{1,18}" placeholder="A…"></label><small>机构和 ID 至少填写一项，自动筛选代表作。</small></div></fieldset>
+<fieldset><legend>调查范围</legend><div class="grid">
+<label>起始年份<input name="start" type="number" min="1800" max="2100" value="2015" required></label>
+<label>结束年份<input name="end" type="number" min="1800" max="2100" value="2026" required></label>
+<label>代表作数<input name="papers" type="number" min="1" max="5" value="2" required disabled></label>
+<label>每篇候选上限<input name="candidates" type="number" min="1" max="500" value="120" required></label>
+<label>每篇最少全文<input name="minimum" type="number" min="1" max="30" value="12" required></label>
+<label>每篇最多全文<input name="cap" type="number" min="1" max="30" value="18" required></label>
+</div></fieldset>
+<details><summary>调用预算与数据源</summary><label>模型调用上限<input name="calls" type="number" min="10" max="1000" value="600" required></label><small>OpenAlex、Semantic Scholar、OpenCitations 与 arXiv。分层选择候选。</small></details>
+<div class="tools"><button value="dry">配置试跑</button><button value="live" class="primary">开始调研</button></div>
+<small>试跑不联网。正式运行将调用模型及公开数据源，不复用历史结果。</small>
+<div id="error" role="alert"></div></form></aside>
+<article><div class="row"><h1>调研记录</h1><select id="runs" aria-label="选择调研记录"><!--RUNS--></select></div>
+<div id="state" aria-live="polite"></div><div id="result"></div></article></main>
+<script>
+const el=id=>document.getElementById(id), f=el('job'), runs=el('runs')
+const safe=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const states={completed:'已完成',running:'运行中',failed:'未完成',dry:'配置试跑通过',unknown:'暂无状态'}
+const stages={author_disambiguation:'确认学者身份',representative_selection:'筛选代表作',citation_discovery:'召回引用论文',fulltext_acquisition:'下载开放全文',citation_analysis:'核查引文与作者',scholar_verification:'核验作者身份',synthesis:'汇总证据',reporting:'生成报告'}
+const files={'research_report.html':'原始报告','reviewed_report.html':'复核报告','evidence.csv':'证据 CSV','llm_audit.json':'审计 JSON','decision_log.jsonl':'决策日志'}
+f.profile.onchange=()=>{const course=f.profile.value==='course';el('sample').hidden=!course;el('custom').hidden=course;f.papers.disabled=course;if(course)f.papers.value=2;for(const k of ['name','aid','institution'])f.elements[k].disabled=course}
+f.profile.onchange()
+let timer
+async function refresh(){
+ clearTimeout(timer)
+ const id=runs.value
+ if(!id){el('state').textContent='暂无记录，请先配置试跑或开始调研。';return}
+ try{
+ const r=await fetch('/api/status/'+encodeURIComponent(id)), d=await r.json()
+ if(id!==runs.value)return
+ if(!r.ok)throw Error(d.error)
+ const active=d.active===id, status=active?(d.status==='completed'?'审计中':'运行中'):states[d.status]
+ const audit={passed:'自主审计通过',failed:'审计未通过',none:'未审计'}[d.audit]
+ el('state').innerHTML='<b>'+safe(status)+'</b> · '+safe(d.model||'本地记录')+' · '+safe(d.created?.slice(0,16).replace('T',' '))+' · '+audit+(d.calls!=null?' · 模型调用 '+d.calls+' 次':'')
+ const base='/files/'+id+'/'
+ let html='<section class="panel">'
+ if(active)html+='<h2>'+safe(stages[d.stage]||'准备任务')+' · 自动刷新</h2>'
+ if(d.limited?.length)html+='<p class="warn">数据源限流 · '+safe(d.limited.map(k=>({s2:'Semantic Scholar',openalex:'OpenAlex',opencitations:'OpenCitations'})[k]).join('、'))+'　部分候选可能缺失</p><br>'
+ if(d.status==='dry')html+='<h2>配置与工具已加载</h2><p>本次未调用模型、检索论文或生成研究报告。</p>'
+ else{
+ html+='<div class="stats">'+[['候选关系',d.candidates],['已解析全文',d.docs],['全文短引',d.quotes],['采用署名组',d.groups??'—']].map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div>'
+ html+='<h2>代表作引用路径</h2>'
+ for(const p of d.papers)html+='<div class="paper"><b>'+safe(p.title)+'</b><div class="track">'+['候选','全文','短引','采用'].map((k,i)=>'<span>'+k+'<em>'+[p.candidates,p.docs,p.quotes,p.adopted][i]+'</em></span>').join('<i></i>')+'</div></div>'
+ html+='<p class="muted">采用按无共同署名的论文计，署名组需通过自主审计。短引按条计。</p><p>身份核验通过 '+d.verified+' / '+d.people+' 人　缺口记录 '+d.gaps+' 条</p>'
+ }
+ html+='<div id="reason">'+(d.error?'<p class="warn">'+safe(d.error)+'</p>':'')+(d.reason&&d.status!=='dry'?'<details '+(d.status==='failed'?'open':'')+'><summary>停止原因</summary>'+safe(d.reason)+'</details>':'')+'</div>'
+ html+='<div class="tools">'+(d.dashboard&&!active?'<a class="button primary" target="_blank" href="/run/'+id+'#evidence">原始证据看板 ↗</a>':'')+d.files.map(k=>'<a class="button" target="_blank" href="'+base+k+'">'+files[k]+'</a>').join('')+'</div></section>'
+ if(d.status!=='dry')html+='<section class="panel"><h2>最近决策 · 共 '+d.steps+' 步</h2>'+(d.decisions.map(x=>'<div class="step"><b>'+safe(x.action)+'</b><p>'+safe(x.reason)+'</p></div>').join('')||'<p class="empty">等待决策记录写入</p>')+'</section>'
+ el('result').innerHTML=html
+ if(active||d.status==='running'&&!d.error)timer=setTimeout(refresh,4000)
+ }catch(e){el('state').textContent='读取失败，请重新选择记录或检查服务。';el('result').textContent=''}
+}
+runs.onchange=()=>{el('result').textContent='';refresh()}
+f.onsubmit=async e=>{
+ e.preventDefault()
+ const mode=e.submitter.value
+ if(mode==='live'&&!confirm('将创建全新调研并消耗模型额度，最多调用 '+f.calls.value+' 次。确认启动？'))return
+ el('error').textContent=''
+ const data={...Object.fromEntries(new FormData(f)),papers:f.papers.value,mode}
+ f.querySelectorAll('button').forEach(b=>b.disabled=true)
+ try{
+ const r=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),d=await r.json()
+ if(!r.ok)throw Error(d.error)
+ runs.prepend(new Option(d.run_id,d.run_id));runs.value=d.run_id;refresh();runs.scrollIntoView({block:'nearest'})
+ }catch(e){el('error').textContent=e.message}
+ finally{f.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+if(!runs.value.startsWith('web-')){const prev=Array.from(runs.options).find(o=>!o.value.startsWith('check-'));if(prev)runs.value=prev.value}
+refresh()
+</script></body></html>

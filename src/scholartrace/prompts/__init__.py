@@ -56,4 +56,11 @@ def build_decision_user_prompt(context: dict[str, Any], actions: list[dict[str, 
     if context.get("finish_allowed") is False:
         prompt += "\n当前禁止 finish。全文缺额：" + json.dumps(context.get("coverage_deficits", {}))
         prompt += "。只允许以下 action：" + ", ".join(a["name"] for a in actions)
+    if "finish_allowed" in context and any(a["name"] == "find_open_version" for a in actions):
+        limits = {p["paper_id"]: p["remaining_downloads"] for p in context.get("papers", [])
+                  if "remaining_downloads" in p}
+        prompt += "\n下载硬上限（按 cited_paper_id 分组，每组不得超过剩余篇数）：" + json.dumps(limits)
+        observation = context.get("last_observation") or {}
+        if observation.get("ok") is False:
+            prompt += "\n上次请求已拒绝，请重新核对参数，不得重复原请求：" + str(observation.get("error"))[:160]
     return prompt

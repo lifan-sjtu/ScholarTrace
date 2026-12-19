@@ -86,6 +86,10 @@ class Controller:
         self.registry = registry
         self.llm = llm
         self.budget = budget or Budget(config.run.budget)
+        from ..llm.logged import LoggingLLM
+
+        if config.agent.strict_llm and isinstance(llm, LoggingLLM):
+            llm.tool_budget = self.budget
         self.store = store
         self._last_observation: dict[str, Any] = {}
         self._last_decision: dict[str, Any] = {}
