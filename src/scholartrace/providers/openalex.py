@@ -83,6 +83,11 @@ class OpenAlexClient:
     def get_author(self, author_id: str) -> dict[str, Any]:
         return self._http.get_json(f"/authors/{short_id(author_id)}", self._params(select=AUTHOR_FIELDS))
 
+    def get_work_by_doi(self, doi: str) -> dict[str, Any]:
+        from urllib.parse import quote
+
+        return self._http.get_json("/works/https://doi.org/" + quote(doi, safe="/"), self._params())
+
     def get_work(self, work_id: str) -> dict[str, Any]:
         """单篇论文元数据（含 open_access / locations，用于找开放 PDF）。"""
         return self._http.get_json(f"/works/{short_id(work_id)}")

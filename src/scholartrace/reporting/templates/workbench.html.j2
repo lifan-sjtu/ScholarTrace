@@ -41,7 +41,8 @@ summary{padding:6px 0 10px}form .tools{margin:16px 0 10px}#error,.warn{color:#9a
 <main><aside><form id="job">
 <div class="row"><h2>新建调研</h2><small>纯 LLM Agent</small></div>
 <fieldset><legend>研究对象</legend>
-<select name="profile" aria-label="研究对象"><option value="course">课程样例 · 王瑞</option><option value="custom">自定义学者</option></select>
+<select name="profile" aria-label="研究对象"><option value="autonomous">自主选篇 · 王瑞</option><option value="course">课程样例 · 王瑞</option><option value="custom">自定义学者</option></select>
+<div id="auto">上海交通大学 · Rui Wang<br><small>实时选篇、跨段复核与实验表格补查</small></div>
 <div id="sample">上海交通大学 · Rui Wang<br><small>R-GAT 与 SG-Net · 在线核验署名</small></div>
 <div id="custom" hidden><label>学者姓名（推荐英文）<input name="name" maxlength="100"></label><label>所属机构<input name="institution" maxlength="100"></label><label>OpenAlex 作者 ID<input name="aid" pattern="A[0-9]{1,18}" placeholder="A…"></label><small>机构和 ID 至少填写一项，自动筛选代表作。</small></div></fieldset>
 <fieldset><legend>调查范围</legend><div class="grid">
@@ -63,8 +64,8 @@ const el=id=>document.getElementById(id), f=el('job'), runs=el('runs')
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const states={completed:'已完成',running:'运行中',failed:'未完成',dry:'配置试跑通过',unknown:'暂无状态'}
 const stages={author_disambiguation:'确认学者身份',representative_selection:'筛选代表作',citation_discovery:'召回引用论文',fulltext_acquisition:'下载开放全文',citation_analysis:'核查引文与作者',scholar_verification:'核验作者身份',synthesis:'汇总证据',reporting:'生成报告'}
-const files={'research_report.html':'原始报告','reviewed_report.html':'复核报告','evidence.csv':'证据 CSV','llm_audit.json':'审计 JSON','decision_log.jsonl':'决策日志'}
-f.profile.onchange=()=>{const course=f.profile.value==='course';el('sample').hidden=!course;el('custom').hidden=course;f.papers.disabled=course;if(course)f.papers.value=2;for(const k of ['name','aid','institution'])f.elements[k].disabled=course}
+const files={'research_report.html':'原始报告','reviewed_report.html':'复核报告','evidence.csv':'证据 CSV','llm_audit.json':'审计 JSON','decision_log.jsonl':'决策日志','reflection.jsonl':'复核记录','selection_decision.json':'选篇理由','identity_trace.jsonl':'身份线索','publication_discovery.json':'作品来源'}
+f.profile.onchange=()=>{const course=f.profile.value==='course';el('sample').hidden=!course;const custom=f.profile.value==='custom';el('custom').hidden=!custom;el('auto').hidden=course||custom;f.papers.disabled=course;f.papers.value=course?2:4;f.minimum.value=course?12:3;f.cap.value=course?18:8;for(const k of ['name','aid','institution'])f.elements[k].disabled=!custom}
 f.profile.onchange()
 let timer
 async function refresh(){

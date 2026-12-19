@@ -18,7 +18,7 @@ __all__ = ["TITLE_PATTERNS", "fetch_page_text", "query_wikidata_awards", "verify
 
 TITLE_PATTERNS = re.compile(
     r"(Chair Professor|Associate Professor|Assistant Professor|Professor|"
-    r"Research Scientist|Senior Member|IEEE Fellow|ACM Fellow|Fellow|"
+    r"Research Scientist|Senior Member|IEEE Fellow\b|ACM Fellow\b|Fellow\b|"
     r"长江学者|杰青|院士|副教授|教授|研究员|副研究员|博士生导师|博导|系主任|院长)",
     re.IGNORECASE,
 )
@@ -81,18 +81,19 @@ def _orcid_employments(
     except ValueError:
         return "", None
 
-    entries: list[str] = []
     organization: str | None = None
     for group in payload.get("affiliation-group") or []:
         for summary in group.get("summaries") or []:
             item = summary.get("employment-summary") or {}
             role = str(item.get("role-title") or "").strip()
             org = str((item.get("organization") or {}).get("name") or "").strip()
+            if item.get("end-date"):
+                continue
+            if TITLE_PATTERNS.search(role):
+                return ", ".join(filter(None, (role, org))), org or None
             if org and organization is None:
                 organization = org
-            if role or org:
-                entries.append(", ".join(part for part in (role, org) if part))
-    return "; ".join(dict.fromkeys(entries)), organization
+    return "", organization
 
 
 _WIKIDATA_SPARQL = """SELECT ?person ?personLabel ?award ?awardLabel ?member ?memberLabel ?employer ?employerLabel WHERE {
@@ -142,6 +143,8 @@ def query_wikidata_awards(
     employer: str | None = None
     entity: str | None = None
     for row in (payload.get("results") or {}).get("bindings") or []:
+        if "person" in row and entity and entity != row["person"].get("value"):
+            return [], [], None, None
         if "person" in row and entity is None:
             entity = row["person"].get("value")
         if "awardLabel" in row:
@@ -175,12 +178,13 @@ def verify_scholar(
         awards, memberships, employer, entity = query_wikidata_awards(
             orcid, client=wikidata_client, timeout=timeout
         )
-        if awards:
+        awards = [a for a in awards if a and not re.fullmatch(r"Q\d+", a)]
+        if awards and entity:
             # 奖项/ Fellow 身份比 ORCID 的 role-title 更能证明“知名学者”。
             return ScholarVerification(
                 author_id=author_id,
                 title_or_award="; ".join(awards),
-                organization=employer or organization,
+                organization=employer,
                 official_url=entity or url,
                 source_excerpt="Wikidata: "
                 + "; ".join(dict.fromkeys(awards + memberships)),
@@ -191,7 +195,7 @@ def verify_scholar(
         text, orcid_organization = _orcid_employments(orcid, client=client, timeout=timeout)
         # ORCID 摘录里的机构与头衔来自同一条雇佣记录，优先保持一致；
         # OpenAlex 的 last_known_institution 可能是另一段经历。
-        organization = orcid_organization or organization
+        organization = orcid_organization
     else:
         text = fetch_page_text(url, client=client, timeout=timeout)
     match = TITLE_PATTERNS.search(text)
@@ -217,3 +221,58 @@ def verify_scholar(
         checked_at=checked_at,
         status=VerificationStatus.VERIFIED,
     )
+
+
+ACL_ROSTER = "https://www.aclweb.org/aclwiki/ACL_Fellows"
+
+
+def parse_acl_roster(html):
+    from lxml.html import fromstring
+
+    doc = fromstring(html)
+    roster = {}
+    for heading in doc.xpath("//h2"):
+        label = heading.text_content().strip()
+        if not re.fullmatch(r"20\d\d Fellows", label):
+            continue
+        for node in heading.itersiblings():
+            if node.tag == "h2":
+                break
+            if node.tag != "ul":
+                continue
+            lines = [x.strip() for x in node.text_content().splitlines() if x.strip()]
+            if len(lines) >= 3 and lines[2].lower().startswith("for "):
+                name, org = lines[:2]
+            elif lines and lines[0].lower().startswith("for ") and node.getprevious() is not None:
+                previous = node.getprevious().text_content().strip()
+                match = re.fullmatch(r"([^()]{3,70})\s+\((.+)\)", previous)
+                name, org = match.groups() if match else (previous, "")
+            else:
+                continue
+            if 3 <= len(name) <= 70:
+                roster.setdefault(name.casefold(), []).append((label, name, org))
+    return roster
+
+
+def load_acl_roster(ctx):
+    if not hasattr(ctx, "acl_roster"):
+        ctx.acl_roster = {}
+        try:
+            response = httpx.get(ACL_ROSTER, headers=DEFAULT_HEADERS, timeout=10)
+            if response.status_code == 200 and response.text.strip():
+                ctx.acl_roster = parse_acl_roster(response.text)
+        except (httpx.HTTPError, ValueError):
+            pass
+    return ctx.acl_roster
+
+
+def acl_entry(ctx, name, institutions):
+    matches = load_acl_roster(ctx).get(name.casefold(), [])
+    if len(matches) != 1:
+        return None
+    label, full, org = matches[0]
+    if not org or org.casefold() not in {x.strip().casefold() for x in institutions}:
+        return None
+    return dict(organization=org, official_url=ACL_ROSTER, title_or_award="ACL Fellow " + label[:4],
+                source_excerpt=f"{label} | {full} | {org}", checked_at=datetime.now(UTC),
+                status=VerificationStatus.VERIFIED)

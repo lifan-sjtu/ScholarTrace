@@ -73,7 +73,49 @@ def autonomy_checks(folder, cfg, manifest, stats, plans, edges, documents, tools
     }
 
 
-def audit_llm(folder, *, report=False, autonomous=False):
+def audit_selection(store, cfg, papers, calls):
+    if not store.exists("selection_decision.json") or not store.exists("publication_discovery.json"):
+        return {"live_selection": False}
+    selection = store.read_json("selection_decision.json")
+    discovery = store.read_json("publication_discovery.json")
+    ids = [p.paper_id for p in papers]
+    pool = {row[0] for row in selection["pool"]}
+    verified = {"openalex:" + url.split("/")[-1] for url in discovery["verified"]}
+    return {
+        "no_seed_papers": not cfg.run.selection.target_work_ids and not cfg.target.notable_citers,
+        "verified_pool": bool(ids) and set(ids) <= pool <= verified,
+        "live_selection": ids == selection["decision"]["ids"] and any(
+            c["kind"] == "complete_json" and c.get("response") == selection["decision"]
+            and json.loads(c["request"]["user"])["id_title_year_doi_citations_team_size"] == selection["pool"]
+            for c in calls
+        ),
+    }
+
+
+def audit_readings(store, state, documents, errors):
+    rows = [json.loads(line) for line in (store.run_dir / "reflection.jsonl").read_text(encoding="utf8").splitlines()]
+    expected = {e.evidence_id: e.document_id for e in state.evidence if e.verification_status == "verified" and e.offsets}
+    if len(rows) != len(expected) or {r["evidence_id"]: r["document_id"] for r in rows} != expected:
+        errors.append("reflection coverage mismatch")
+    pages = {}
+    for row in rows:
+        support = row.get("support")
+        if not support:
+            continue
+        doc = row["document_id"]
+        if doc not in pages:
+            pages[doc] = {p.page: p.text for p in extract_pages(Path(documents[doc].local_path))}
+        if (not support["text"] or pages[doc].get(support["page"], "")[support["start"]:support["end"]] != support["text"]
+                or not any(b["page"] == support["page"] and b["start"] <= support["start"] < support["end"] <= b["end"]
+                           for b in row["spans"])):
+            errors.append("reflection support mismatch " + row["evidence_id"])
+    return {"actions": dict(Counter(r["action"] for r in rows)), "changed": sum(r["changed"] for r in rows),
+            "anchored": sum("support" in r for r in rows),
+            "with_table_candidates": sum(any(b["kind"] == "table_candidate" for b in r.get("spans", [])) for r in rows)}
+
+
+def audit_llm(folder, *, report=False, autonomous=False, unseeded=False):
+    autonomous = autonomous or unseeded
     result = audit(folder)
     errors = result["errors"]
     store = RunStore(folder.parent, folder.name)
@@ -105,6 +147,8 @@ def audit_llm(folder, *, report=False, autonomous=False):
     edges = {c.citation_id: c for c in state.candidate_citations}
     if autonomous:
         checks = autonomy_checks(folder, cfg, manifest, result["per_target"], plans, edges, state.documents, tools)
+        if unseeded:
+            checks.update(audit_selection(store, cfg, state.representative_papers, calls))
         result["autonomy"] = checks
         errors.extend(f"autonomy: {name}" for name, passed in checks.items() if not passed)
     papers = {p.paper_id: p for p in state.representative_papers}
@@ -126,6 +170,11 @@ def audit_llm(folder, *, report=False, autonomous=False):
     result["reference_corrections"] = {}
     result["non_fulltext_contexts"] = sum(e.verification_status != "verified" for e in state.evidence)
     documents = {doc.document_id: doc for doc in state.documents}
+    if cfg.classification.reflect:
+        if store.exists("reflection.jsonl"):
+            result["reflection"] = audit_readings(store, state, documents, errors)
+        else:
+            errors.append("missing reflections")
     excluded = []
     for edge in edges.values():
         items = [e for e in state.evidence if e.citation_id == edge.citation_id and e.offsets and e.quote]
@@ -244,9 +293,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--autonomous", action="store_true", help="Require live unseeded selection and isolated PDFs")
+    parser.add_argument("--unseeded", action="store_true", help="Also require live model selection of representative papers")
     args = parser.parse_args()
     folder = args.folder
-    summary = audit_llm(folder, report=True, autonomous=args.autonomous)
+    summary = audit_llm(folder, report=True, autonomous=args.autonomous, unseeded=args.unseeded)
     (folder / "llm_audit.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     raise SystemExit(int(bool(summary["errors"])))

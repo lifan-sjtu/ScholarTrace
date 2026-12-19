@@ -80,6 +80,8 @@ class ToolContext:
             record = self.openalex.get_author(key)
         except Exception:  # noqa: BLE001 - 候选筛选失败不应中断定位流程
             record = {}
+        if short_id(str(record.get("id") or "")) != key:
+            record = {}
         stats = record.get("summary_stats") or {}
         orcid = record.get("orcid")
         if orcid:

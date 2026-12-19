@@ -14,7 +14,8 @@ import yaml
 from ..config import Config, load_config
 from ..llm.client import LLMConfigError, from_env
 
-FILES = {"research_report.html", "reviewed_report.html", "evidence.csv", "llm_audit.json", "decision_log.jsonl"}
+FILES = {"research_report.html", "reviewed_report.html", "evidence.csv", "llm_audit.json", "decision_log.jsonl",
+         "reflection.jsonl", "identity_trace.jsonl", "selection_decision.json", "publication_discovery.json"}
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}")
 
 
@@ -79,7 +80,8 @@ def details(folder):
 
 
 def configure(data, root):
-    cfg = load_config("configs/pure_llm.yaml").model_dump(mode="json")
+    preset = "pure_llm" if data.get("profile") == "course" else "autonomous_p0"
+    cfg = load_config(f"configs/{preset}.yaml").model_dump(mode="json")
     run = cfg["run"]
     sel = run["selection"]
     run["output_root"] = str(root.resolve())
@@ -92,7 +94,7 @@ def configure(data, root):
         cfg["target"] = dict(name=name, english_name=name, openalex_id=aid or None,
                              affiliations=[institution] if institution else [])
         sel["target_work_ids"] = []
-    elif data.get("profile") != "course":
+    elif data.get("profile") not in ("course", "autonomous"):
         raise ValueError("请选择研究对象")
     n, low, cap, candidates, start, end, calls = (int(data[k]) for k in
                                                  ("papers", "minimum", "cap", "candidates", "start", "end", "calls"))
@@ -148,6 +150,8 @@ class Jobs:
                     self.errors[key] = "调研未完成，请检查停止原因和服务窗口。"
                 elif not dry:
                     audit = [sys.executable, "-X", "utf8", "scripts/audit_llm.py", str(self.root / key), "--autonomous"]
+                    if not config.run.selection.target_work_ids:
+                        audit.append("--unseeded")
                     if subprocess.run(audit, stdout=subprocess.DEVNULL, check=False).returncode:
                         self.errors[key] = "自主审计未通过，请核对审计文件和服务窗口。"
         except (OSError, ValueError):

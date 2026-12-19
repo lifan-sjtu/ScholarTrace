@@ -15,9 +15,10 @@ S2_BASE = "https://api.semanticscholar.org/graph/v1"
 
 
 class SemanticScholarClient:
-    def __init__(self, http: HttpClient | None = None, *, api_key: str | None = None) -> None:
+    def __init__(self, http: HttpClient | None = None, *, api_key: str | None = None,
+                 timeout: float = 30, max_retries: int = 3) -> None:
         headers = {"x-api-key": api_key} if api_key else None
-        self._http = http or HttpClient(base_url=S2_BASE, headers=headers)
+        self._http = http or HttpClient(base_url=S2_BASE, headers=headers, timeout=timeout, max_retries=max_retries)
 
     def close(self) -> None:
         self._http.close()

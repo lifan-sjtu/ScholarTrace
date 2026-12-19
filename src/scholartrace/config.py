@@ -120,6 +120,7 @@ class ClassificationSettings(_Model):
     use_context: bool = True
     # C4 消融：允许从同一冻结全文补查上下文（需要 offsets + document_id）。
     expand_context: bool = False
+    reflect: bool = False
 
     @model_validator(mode="after")
     def _expand_needs_context(self) -> ClassificationSettings:

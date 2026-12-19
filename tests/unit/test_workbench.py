@@ -13,6 +13,13 @@ DATA = dict(profile="course", papers=2, minimum=1, cap=3, candidates=20,
             start=2015, end=2026, calls=80, mode="dry")
 
 
+def test_autonomous_profile(tmp_path):
+    cfg = configure(dict(DATA, profile="autonomous", papers=4), tmp_path)
+    assert cfg.classification.reflect and cfg.agent.strict_llm
+    assert not cfg.run.selection.target_work_ids and not cfg.run.selection.check_citing_ids
+    assert not cfg.agent.candidate_snapshot and not cfg.evaluation.cache_llm_responses
+
+
 def test_clean_custom_profile(tmp_path):
     cfg = configure(dict(DATA, profile="custom", name="A B", aid="A456", institution="X"), tmp_path)
     assert cfg.target.openalex_id == "A456" and cfg.target.affiliations == ["X"]

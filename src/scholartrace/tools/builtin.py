@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from ..llm.base import LLMError
+from ..providers import ProviderError
 from ..providers.openalex import short_id
 from ..research.author_resolution import (
     build_author,
@@ -89,6 +90,7 @@ def _gap(state: Any, gap_type: GapType, target_id: str, reason: str) -> dict[str
         gap_id=f"gap-{max(len(state.gaps), _max_seq('gap-', [item.gap_id for item in state.gaps])) + 1:03d}",
         target_id=target_id,
         type=gap_type,
+        reason=reason,
         observation_ids=[],
         priority=1,
         status=GapStatus.EXHAUSTED,
@@ -104,6 +106,33 @@ def _s2_open_pdf(ctx: ToolContext, doi: str) -> str | None:
         return None
     pdf = record.get("openAccessPdf") or {}
     return str(pdf.get("url") or "") or None
+
+
+def _recover_pdf(ctx, paper_id, failed, filename):
+    """Try one alternative linked to the same DOI or a normalized exact title."""
+    from ..research.live_selection import norm
+
+    work = ctx.works.get(paper_id) or {}
+    doi = str(work.get("doi") or "").lower().removeprefix("https://doi.org/")
+    title = norm(work.get("title"))
+    alternatives = []
+    if re.fullmatch(r"10\.18653/v1/[a-z0-9.-]+", doi):
+        alternatives.append(f"https://aclanthology.org/{doi.split('/')[-1]}.pdf")
+    if not set(alternatives) - {failed} and doi and ctx.semantic_scholar:
+        try:
+            s2 = ctx.semantic_scholar.get_paper("DOI:" + doi, fields="title,externalIds,openAccessPdf")
+        except ProviderError:
+            s2 = {}
+        ids = s2.get("externalIds") or {}
+        if title and norm(s2.get("title")) == title and str(ids.get("DOI")).lower() == doi:
+            arxiv = str(ids.get("ArXiv") or "")
+            if re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", arxiv):
+                alternatives.append(f"https://arxiv.org/pdf/{arxiv}")
+            alternatives.append((s2.get("openAccessPdf") or {}).get("url"))
+    for url in alternatives:
+        if url and url.startswith("https://") and url != failed:
+            return url, download_pdf(url, ctx.pdf_dir, filename=filename, timeout=20, max_retries=0)
+    return None
 
 
 def _s2_context_evidence(ctx: ToolContext, state: Any, citing_paper_id: str) -> list[dict[str, Any]]:
@@ -143,7 +172,7 @@ def _s2_context_evidence(ctx: ToolContext, state: Any, citing_paper_id: str) -> 
         external = citing.get("externalIds") or {}
         citing_doi = str(external.get("DOI") or "").lower()
         citing_title = str(citing.get("title") or "").lower()
-        if (doi and citing_doi == doi) or (title and title in citing_title):
+        if (citing_doi == doi if doi and citing_doi else bool(title and title == citing_title)):
             items: list[dict[str, Any]] = []
             for item in (entry.get("contextsWithIntent") or [])[:3]:
                 text = str(item.get("context") or "").strip()
@@ -241,7 +270,7 @@ def _quote_targets_paper(
         return False
     if marker.startswith("author-year:"):
         local = marker.removeprefix("author-year:")
-        if not surname or not year or not re.fullmatch(rf"{year}[a-z]", local):
+        if not surname or not year or not re.fullmatch(rf"{year}[a-z]?", local):
             return False
         # An explicit author-year label beats even an acronym in the same sentence.
         labels = re.findall(rf"\b{re.escape(surname.lower())}\s+et\s+al\.?[,\s(]+({year}[a-z]?)\b", text)
@@ -562,13 +591,18 @@ class SearchPublicationsTool(_Tool):
             )]
             ctx.author_works[author_id] = works
             return works
-        works = ctx.openalex.list_author_works(
-            author_id.split(":", 1)[1],
-            from_year=ctx.config.run.time_range.start_year,
-            to_year=ctx.config.run.time_range.end_year,
-            per_page=200,
-            max_pages=10,
-        )
+        if ctx.config.agent.strict_llm:
+            from ..research.live_selection import publications
+
+            works = publications(ctx, author)
+        else:
+            works = ctx.openalex.list_author_works(
+                author_id.split(":", 1)[1],
+                from_year=ctx.config.run.time_range.start_year,
+                to_year=ctx.config.run.time_range.end_year,
+                per_page=200,
+                max_pages=10,
+            )
         ctx.author_works[author_id] = works
         for work in works:
             ctx.works[f"openalex:{short_id(str(work.get('id') or ''))}"] = work
@@ -600,14 +634,21 @@ class SelectPapersTool(SearchPublicationsTool):
         limit = int(arguments.get("limit") or ctx.config.run.selection.representative_papers)
         if ctx.config.agent.strict_llm:
             limit = ctx.config.run.selection.representative_papers
+        autonomous = ctx.config.agent.strict_llm and not ctx.config.run.selection.target_work_ids
         papers = select_representatives(
             works,
-            limit=limit,
+            limit=max(15, limit) if autonomous else limit,
             start_year=ctx.config.run.time_range.start_year,
             end_year=ctx.config.run.time_range.end_year,
             author_id=author_id,
             exclude_paper_ids=list(dict.fromkeys(exclude + ctx.config.run.selection.exclude_paper_ids)),
         )
+        if autonomous:
+            from ..research.live_selection import choose
+
+            if state.representative_papers:
+                raise ValueError("本轮已完成自主选篇")
+            papers = choose(ctx, papers, limit)
         data: dict[str, Any] = {
             "representative_papers": [paper.model_dump(mode="json") for paper in papers],
         }
@@ -634,7 +675,7 @@ class CollectCitationsTool(_Tool):
     def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
         ctx = self.context
         papers = list(state.representative_papers)
-        if arguments.get("paper_id") and not getattr(getattr(ctx.config, "agent", None), "strict_llm", False):
+        if arguments.get("paper_id") and not getattr(getattr(getattr(ctx, "config", None), "agent", None), "strict_llm", False):
             papers = [paper for paper in papers if paper.paper_id == arguments["paper_id"]]
         missing = [
             paper
@@ -790,7 +831,7 @@ class FindOpenVersionTool(_Tool):
                 ),
             )
 
-        if getattr(getattr(ctx.config, "agent", None), "strict_llm", False):
+        if getattr(getattr(getattr(ctx, "config", None), "agent", None), "strict_llm", False):
             selection = ctx.config.run.selection
             cap = min(selection.fulltext_checks_per_paper, selection.fulltext_per_paper_cap)
             downloaded = {doc.paper_id for doc in state.documents}
@@ -817,6 +858,7 @@ class FindOpenVersionTool(_Tool):
                     gap_id=f"gap-{gap_seq:03d}",
                     target_id=target_id,
                     type=GapType.FULLTEXT_UNAVAILABLE,
+                    reason=re.sub(r"https?://\S+", "[URL]", reason)[:240],
                     observation_ids=[],
                     priority=1,
                     status=GapStatus.EXHAUSTED,
@@ -850,7 +892,10 @@ class FindOpenVersionTool(_Tool):
             url = open_access_pdf(work)
             doi = str(work.get("doi") or "").replace("https://doi.org/", "").strip() or None
             if not url and doi:
-                url = ctx.unpaywall.lookup_pdf(doi)
+                try:
+                    url = ctx.unpaywall.lookup_pdf(doi)
+                except ProviderError:
+                    url = None
             if not url and doi:
                 url = _s2_open_pdf(ctx, doi)
             if not url and "arxiv" in ctx.config.run.sources:
@@ -899,9 +944,18 @@ class FindOpenVersionTool(_Tool):
             try:
                 path, sha256 = future.result()
             except Exception as error:  # 下载失败不致命：记录缺口，继续下一篇
-                s2_evidence.extend(_s2_context_evidence(ctx, state, paper_id))
-                add_gap(paper_id, f"全文下载失败：{error}")
-                continue
+                retry = None
+                if getattr(getattr(getattr(ctx, "config", None), "classification", None), "reflect", False):
+                    try:
+                        retry = _recover_pdf(ctx, paper_id, url, f"{paper_id.replace(':', '_')}.pdf")
+                    except ProviderError:
+                        retry = None
+                if retry:
+                    url, (path, sha256) = retry
+                else:
+                    s2_evidence.extend(_s2_context_evidence(ctx, state, paper_id))
+                    add_gap(paper_id, f"全文下载失败：{error}")
+                    continue
             ctx.document_seq = max(
                 ctx.document_seq,
                 _max_seq("doc-", [item.document_id for item in state.documents] + [d["document_id"] for d in documents]),
@@ -1335,6 +1389,15 @@ def _notable_author_ids(ctx: Any, work: dict[str, Any] | None, threshold: int) -
     verify_scholar 从官方页面/ORCID 读取。失败的作者查询直接跳过。
     """
 
+    if work and getattr(getattr(getattr(ctx, "config", None), "agent", None), "strict_llm", False):
+        from ..research.live_selection import leads
+
+        if getattr(ctx.config.classification, "reflect", False):
+            from ..research.identity import load_acl_roster
+
+            load_acl_roster(ctx)
+        return leads(ctx, work, threshold)
+
     ids: list[str] = []
     for author in list((work or {}).get("authors") or [])[:8]:
         author_id = str(author.get("author_id") or "")
@@ -1458,6 +1521,11 @@ class ClassifyCitationTool(_Tool):
         )
         if not types and getattr(getattr(getattr(self.context, "config", None), "agent", None), "strict_llm", False):
             return ToolResult(tool=self.spec.name, ok=False, error=reason)
+        if (mode == "llm" and getattr(classification, "reflect", False)
+                and evidence.verification_status is VerificationStatus.VERIFIED and evidence.offsets):
+            from ..research.reflection import reflect
+
+            types, sentiment, reason = reflect(self.context, evidence, target_title, types, sentiment, reason)
         outcome = apply_guards(
             quote,
             types,
@@ -1564,6 +1632,18 @@ class VerifyScholarTool(_Tool):
         author = build_author(record)
         organization = str(arguments.get("organization") or (author.affiliations[0] if author.affiliations else ""))
         url = str(arguments.get("url") or "").strip()
+        if getattr(getattr(getattr(ctx, "config", None), "agent", None), "strict_llm", False):
+            if author.author_id != author_id or not any(author_id in e.notable_author_ids for e in state.evidence):
+                raise ValueError("未绑定正文引用作者")
+            from ..research.identity import acl_entry
+
+            award = acl_entry(ctx, author.name, author.affiliations) if hasattr(ctx, "acl_roster") else None
+            if award:
+                verification = ScholarVerification(author_id=author_id, **award)
+                return ToolResult(tool=self.spec.name, ok=True,
+                                  data={"verifications": [verification.model_dump(mode="json")]})
+            url = ""
+            organization = ""
         if not url and author.orcid:
             # 没有官方主页时退回 ORCID 公开档案（仍属官方来源）
             url = f"https://orcid.org/{author.orcid}"
@@ -1588,6 +1668,7 @@ class VerifyScholarTool(_Tool):
             url,
             author_id=author_id,
             use_wikidata=True,
+            timeout=10,
         )
         return ToolResult(
             tool=self.spec.name,
@@ -1787,6 +1868,16 @@ def _match_reference_entry(
             if re.search(rf"\b{re.escape(surname)}\b", authors, re.I):
                 return {"marker": "author-year:" + match[1].lower(), "entry": match[0],
                         "page": _page_of(pages, heading.end() + match.start()), "score": 100}
+    # Bare years need an unambiguous first author, exact title and a matching in-text citation.
+    if (surname and year and len(re.findall(r"\w+", title)) >= 4
+            and not re.match(r"\s*(?:\[\d+\]|\d{1,3}\.)\s+[A-Z]", tail)
+            and re.search(rf"\b{re.escape(surname)}\s+et\s+al\.?[,\s(]+{year}\b", text[:heading.start()], re.I)):
+        first = rf"(?:^\s*|[.?!]\s+)(?:[\w’'-]+\s+){{0,3}}{re.escape(surname)}(?=,|\s+and|\.)"
+        records = list(re.finditer(first + rf"(?:(?!\b(?:19|20)\d\d\b).){{0,280}}?\.\s+{year}\.\s+", tail))
+        if len(records) == 1 and re.match(pattern + r"\b", tail[records[0].end():], re.I):
+            index = records[0].start()
+            return {"marker": f"author-year:{year}", "entry": tail[index:records[0].end()+len(title)],
+                    "page": _page_of(pages, heading.end()+index), "score": 100}
     entries = _parse_reference_entries(tail)
     if not entries:
         return None

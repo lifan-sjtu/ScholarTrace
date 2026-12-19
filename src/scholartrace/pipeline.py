@@ -97,7 +97,8 @@ def build_context(config: Config, store: RunStore | None = None) -> ToolContext:
     from .llm.client import _load_dotenv_if_available
 
     _load_dotenv_if_available()
-    s2 = SemanticScholarClient(api_key=os.getenv("S2_API_KEY") or None)
+    s2 = SemanticScholarClient(api_key=os.getenv("S2_API_KEY") or None,
+                               **({"timeout": 15, "max_retries": 1} if config.classification.reflect else {}))
     if config.agent.candidate_snapshot:
         from .providers.snapshot import SnapshotGraph
 

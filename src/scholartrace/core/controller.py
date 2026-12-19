@@ -612,6 +612,7 @@ class Controller:
             if pending:
                 context["last_observation"] = {key: self._last_observation.get(key) for key in ("tool", "ok", "error")}
             context["pending_verifications"] = self._pending_verifications(state)
+            context["recent_gaps"] = [{"target": g.target_id, "reason": g.reason} for g in state.gaps[-5:]]
             context["candidate_snapshot"] = self.config.agent.candidate_snapshot
             context["selection"] = self.config.run.selection.model_dump()
             if actions is not None and state.candidate_citations:
