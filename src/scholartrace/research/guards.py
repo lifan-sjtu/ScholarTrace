@@ -65,6 +65,25 @@ class GuardOutcome:
     reason: str = ""
 
 
+def _implementation_clause(text: str, target_title: str) -> bool:
+    """A locally attributed implementation step can survive a missing PDF heading."""
+    if not adoption_supported(text, target_title):
+        return False
+    if re.search(r"\b(?:prior|previous|related|other|baseline|survey|earlier|not|never|without|"
+                 r"could|might|would|instead|rather|unlike|compared|they|their)\b", text, re.I):
+        return False
+    # Require an explicit local citation and a concrete operation, not a generic capability.
+    method = r"(?<![-\w])(?:r-?gat|sg-?net)\b(?![+-])"
+    cite = r"(?:\[\d+\]|\(\w+ et al\.,? \d{4}[a-z]?\))"
+    obj = rf"{method}\)?\s*{cite}"
+    layer = (rf"\bin (?:each|our) [\w-]+ (?:layer|module|block),?\s+[\w -]{{1,65}} "
+             rf"(?:are|is) (?:produced|computed|obtained) (?:through|via|using) [\w ( -]{{0,65}}{obj}")
+    # Some PDFs omit the second 'e' in 'applied'. Only accept it in this narrow syntax.
+    step = (rf"^\s*after (?:constructing|building|encoding|extracting) [\w -]{{1,60}}, "
+            rf"[\w ( -]{{0,65}}{obj} is (?:applie?d|used|employed) to \w+")
+    return bool(re.search(layer, text, re.I) or re.search(step, text, re.I))
+
+
 def apply_guards(
     quote: str,
     types: list[CitationType],
@@ -120,7 +139,8 @@ def apply_guards(
         # 保留分类供人工复核，但不再按“方法采用”纳入。
         adopted = False
         note("句中缺少代表作专有线索，不能确认采用对象", "adoption_unsupported")
-    if switches.other and adopted and not adoption_verb_present(quote) and section != "method":
+    implementation = adopted and not section and _implementation_clause(quote, target_title)
+    if switches.other and adopted and not adoption_verb_present(quote) and section != "method" and not implementation:
         # “X proposes ...”只是方法描述，不等于后续研究采用了它。
         # 方法章节中的 “two RGATs capture ...” 这类句子允许没有 use/adopt 动词，
         # 但仍要过下面的主语判断。
@@ -137,6 +157,8 @@ def apply_guards(
             and not re.search(r"\b(?:not|never|without|instead of|rather than)\b.{0,55}"
                               r"\b(?:use|using|adopt|extend|apply|employ|build)\w*", part, re.I)
             and not re.search(r"\bas (?:a |the )?(?:baseline|comparison)\b", part, re.I)
+            and not re.search(r"\b(?:not|never|without|instead of|rather than)\b.{0,55}\bfollow\w*", part, re.I)
+            and not re.search(r"\b(?:the following|following (?:the )?(?:models|baselines|methods))\b", part, re.I)
             for part in clauses
         ):
             adopted = False
@@ -150,7 +172,7 @@ def apply_guards(
     elif switches.subject and adopted and role == "citer" and descriptive_citer(quote):
         adopted = False
         note("引用论文只是在介绍/综述代表作，不是采用", "subject_descriptive_citer")
-    elif switches.subject and adopted and role == "generic":
+    elif switches.subject and adopted and role == "generic" and not implementation:
         if section in {"related_work", "introduction", "background"}:
             adopted = False
             note(f"位于 {section} 章节，不能确认引用论文采用", "subject_generic_section")

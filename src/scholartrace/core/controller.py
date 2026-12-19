@@ -315,6 +315,8 @@ class Controller:
         blocked = set()
         if state.pending_pairs() or any(not e.reason for e in state.evidence):
             blocked.update({"find_open_version", "finish"})
+        if state.candidate_citations and self._finish_blocked(state):
+            blocked.add("finish")
         if not state.pending_pairs():
             blocked.update({"locate_citation", "match_reference", "review_document"})
         elif any(a["name"] == "review_document" for a in actions):
@@ -528,7 +530,7 @@ class Controller:
                     "title": cite.citing_title[:125],
                     "recheck": cite.citing_paper_id.removeprefix("openalex:") in self.config.run.selection.check_citing_ids,
                 }
-                for cite in (state.candidate_citations if self.decision_source == "rule" else self._relevant_citations(state))
+                for cite in (state.candidate_citations if self.decision_source == "rule" else self._relevant_citations(state, only_new=self.config.agent.strict_llm))
             ],
             "evidence": [
                 {
@@ -588,7 +590,19 @@ class Controller:
                     full.add(paper["paper_id"])
             context["citations"] = [c for c in context["citations"]
                                     if c["citing_paper_id"] not in downloaded and c["cited_paper_id"] not in full]
-            context["citations"] = [] if pending else context["citations"][:16]
+            # Keep the interleaving within each group. Targets still below their
+            # minimum must remain visible even after several successful batches.
+            needed = {p["paper_id"] for p in context["papers"]
+                      if p["document_count"] < selection.min_documents_per_paper}
+            context["citations"].sort(key=lambda item: item["cited_paper_id"] not in needed)
+            context["citations"] = [] if pending else context["citations"][:20]
+            context["evidence"] = [item for item in context["evidence"] if not item["reason"]]
+            for candidate in context["citations"]:
+                candidate.pop("citing_paper_id")
+                if not selection.check_citing_ids:
+                    candidate.pop("recheck")
+            for paper in context["papers"]:
+                paper["needed_documents"] = max(0, selection.min_documents_per_paper - paper["document_count"])
             context["pending_pairs"] = [{"document_id": item["document_id"], "cited_title": item["cited_title"]}
                                         for item in pending]
             if pending:
@@ -601,7 +615,7 @@ class Controller:
         return context
 
     @staticmethod
-    def _relevant_citations(state: ResearchState) -> list[Any]:
+    def _relevant_citations(state: ResearchState, *, only_new: bool = False) -> list[Any]:
         """按代表作均衡挑选候选引用，避免上下文被第一篇的 50 条占满。
 
         每篇代表作最多保留 15 条；与当前文档/证据相关的引用优先，
@@ -632,6 +646,8 @@ class Controller:
 
         exhausted = {g.target_id for g in state.gaps
                      if g.type == GapType.FULLTEXT_UNAVAILABLE and g.status == GapStatus.EXHAUSTED}
+        if only_new:
+            exhausted.update(indexed_docs.values())
         ranked = []
         for items in buckets.values():
             items = [i for i in items if i.citing_paper_id not in exhausted]
@@ -797,7 +813,7 @@ class Controller:
         low_yield = {
             paper.paper_id
             for paper in state.representative_papers
-            if paper.paper_id not in cited_with_evidence and docs_per_paper.get(paper.paper_id, 0) >= 5
+            if not self.config.agent.strict_llm and paper.paper_id not in cited_with_evidence and docs_per_paper.get(paper.paper_id, 0) >= 5
         }
         unattempted = [
             cite

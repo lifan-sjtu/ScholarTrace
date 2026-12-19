@@ -13,25 +13,24 @@ run:
     representative_papers: 2
     # Known identifiers only. All records and relationships are checked online.
     target_work_ids: [W3035529900, W2998665041]
-    check_citing_ids: [W4285192067, W3162233300]
-    candidates_per_paper: 80
-    fulltext_checks_per_paper: 10
-    min_documents: 12
-    min_documents_per_paper: 6
+    check_citing_ids: []
+    candidates_per_paper: 120
+    fulltext_checks_per_paper: 18
+    min_documents: 24
+    min_documents_per_paper: 12
     notable_h_index: 40
     candidate_strategy: mixed
     candidate_relevance: 35
     candidate_cited: 8
     candidate_recent: 6
     candidate_random: 4
-    exclude_paper_ids:
-    - openalex:W4392616472
-    fulltext_per_paper_cap: 10
+    exclude_paper_ids: []
+    fulltext_per_paper_cap: 18
   budget:
     max_steps: 155
     max_llm_calls: 600
     max_search_calls: 700
-    max_retries: 3
+    max_retries: 5
   stage_limits:
     fulltext_acquisition: 90
     citation_analysis: 135

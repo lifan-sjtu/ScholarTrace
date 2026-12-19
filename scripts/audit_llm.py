@@ -1,6 +1,6 @@
 """Audit a strict LLM run against the saved decisions, PDFs and current attribution gates."""
+import argparse
 import json
-import sys
 from collections import Counter
 from pathlib import Path
 
@@ -8,19 +8,74 @@ from audit_recall import audit
 
 from scholartrace.config import load_config
 from scholartrace.pipeline import load_state
-from scholartrace.research.citations import team_relation
+from scholartrace.research.citations import name_key, team_relation
 from scholartrace.research.synthesis import claim_problems, team_audit
 from scholartrace.storage.artifacts import RunStore
 from scholartrace.tools.builtin import _first_surname, _quote_targets_paper, distinct_mentions
 
 
-def audit_llm(folder, *, report=False):
+def byline_groups(paper_ids, works):
+    """Group papers connected by a common author ID or normalized name, including indirect links."""
+    groups = []
+    for pid in sorted(paper_ids):
+        identities = set()
+        for author in works[pid]["authors"]:
+            identities.update((k, author[k]) for k in ("author_id", "s2_id", "orcid") if author.get(k))
+            if name := name_key(author.get("name") or ""):
+                identities.add(("name", name))
+        papers = {pid}
+        remaining = []
+        for keys, members in groups:
+            if identities & keys:
+                identities.update(keys)
+                papers.update(members)
+            else:
+                remaining.append((keys, members))
+        groups = [*remaining, (identities, papers)]
+    return sorted(sorted(papers) for _, papers in groups)
+
+
+def autonomy_checks(folder, cfg, manifest, stats, plans, edges, documents, tools):
+    selection = cfg.run.selection
+    initial = plans[0]["request"]["context"]["state"]["counts"] if plans else {}
+    successful = [t for t in tools if t["tool"] == "find_open_version" and t["ok"]]
+    trace = set()
+    for plan in plans:
+        decision = plan.get("response") or {}
+        if decision.get("action") != "find_open_version":
+            continue
+        args = decision.get("arguments") or {}
+        ids = args.get("paper_ids") or [args.get("paper_id")]
+        requested = {edges[key].citing_paper_id if key in edges else key for key in ids}
+        for call in successful:
+            if call["arguments"] == args:
+                for doc in call["data"].get("documents", []):
+                    if doc["paper_id"] in requested:
+                        trace.add((doc["document_id"], doc["paper_id"], doc["sha256"]))
+    return {
+        "no_manual_selection": not (selection.check_citing_ids or selection.exclude_paper_ids
+                                    or any(row.get("checked_ids") for row in stats.values())),
+        "live_candidates": not cfg.agent.candidate_snapshot,
+        "fresh_start": manifest.get("resumed_from") is None and bool(initial) and not any(initial.values()),
+        "isolated_pdfs": bool(documents) and all(
+            d.local_path and Path(d.local_path).resolve().parent == (folder / "pdfs").resolve() for d in documents
+        ),
+        "model_selected_documents": bool(documents) and all(
+            (d.document_id, d.paper_id, d.sha256) in trace for d in documents
+        ),
+    }
+
+
+def audit_llm(folder, *, report=False, autonomous=False):
     result = audit(folder)
     errors = result["errors"]
     store = RunStore(folder.parent, folder.name)
     cfg = load_config(folder / "input.yaml")
     manifest = store.read_json("run_manifest.json")
     state = load_state(store)
+    if state is None or manifest.get("status") == "running":
+        errors.append("final run artifacts unavailable; wait for research to finish")
+        return result
     calls = [json.loads(line) for line in (folder / "llm_responses.jsonl").read_text(encoding="utf8").splitlines()]
     tools = [json.loads(line) for line in (folder / "tool_calls.jsonl").read_text(encoding="utf8").splitlines()]
     if not tools or tools[-1]["tool"] != "finish" or not tools[-1]["ok"]:
@@ -41,9 +96,15 @@ def audit_llm(folder, *, report=False):
         errors.append("classification count mismatch")
     errors.extend(claim_problems(state.claims, state.evidence))
     edges = {c.citation_id: c for c in state.candidate_citations}
+    if autonomous:
+        checks = autonomy_checks(folder, cfg, manifest, result["per_target"], plans, edges, state.documents, tools)
+        result["autonomy"] = checks
+        errors.extend(f"autonomy: {name}" for name, passed in checks.items() if not passed)
     papers = {p.paper_id: p for p in state.representative_papers}
     checked_ids = {"openalex:" + wid for wid in cfg.run.selection.check_citing_ids}
-    parsed = {d.paper_id for d in state.documents if d.parse_status == "parsed"}
+    parsed = {d.paper_id for d in state.documents if d.parse_status == "parsed"
+              and d.document_id not in result["pdf_title_conflicts"]}
+    result["usable_documents"] = len(parsed)
     by_target = {pid: len({c.citing_paper_id for c in edges.values()
                             if c.cited_paper_id == pid and c.citing_paper_id in parsed}) for pid in papers}
     if len(parsed) < cfg.run.selection.min_documents or any(
@@ -54,6 +115,7 @@ def audit_llm(folder, *, report=False):
         errors.append("duplicate PDF")
     works = {w["paper_id"]: w for w in store.read_json("citing_works.json")}
     adoption_checks = []
+    revised = {}
     excluded = []
     for edge in edges.values():
         items = [e for e in state.evidence if e.citation_id == edge.citation_id and e.offsets and e.quote]
@@ -69,10 +131,29 @@ def audit_llm(folder, *, report=False):
             continue
         edge = edges[e.citation_id]
         paper = papers[edge.cited_paper_id]
+        if autonomous and e.verification_status == "verified" and edge.team_relation == "disjoint":
+            from scholartrace.research.guards import GuardSwitches, apply_guards
+
+            # Re-evaluate only the verification gate on the original model labels.
+            # Keep original outcomes and counts intact for the autonomous benchmark.
+            outcome = apply_guards(e.quote or "", e.citation_types, e.sentiment, "", section=e.section,
+                                   target_title=paper.title, verified=True, switches=GuardSwitches(allow_upgrade=False))
+            if outcome.adopted and outcome.included and _quote_targets_paper(
+                e.quote or "", paper.title, _first_surname([a.name for a in paper.authors]),
+                paper.year, edge.reference_marker or ""
+            ):
+                target = state.authors[0]
+                relation, _ = team_relation(paper, works[edge.citing_paper_id], target.author_id, target.orcid)
+                if relation != "disjoint":
+                    errors.append(f"revised byline mismatch: {e.evidence_id}")
+                else:
+                    revised.setdefault(edge.citing_paper_id, []).append({"evidence": e.evidence_id, "page": e.page})
         if e.adoption_verified and e.included:
             work = works[edge.citing_paper_id]
             target = state.authors[0]
             relation, _ = team_relation(paper, work, target.author_id, target.orcid)
+            if e.verification_status != "verified" or not e.quote or not e.page:
+                errors.append(f"adoption without verified quote: {e.evidence_id}")
             if relation != edge.team_relation:
                 errors.append(f"byline mismatch: {e.evidence_id}")
             oa = all(a.author_id for a in paper.authors) and all(a.get("author_id") for a in work["authors"])
@@ -109,7 +190,17 @@ def audit_llm(folder, *, report=False):
         )
         (folder / "reviewed_report.html").write_text(html, encoding="utf8")
     disjoint = {row["paper"] for row in adoption_checks if row["relation"] == "disjoint"}
-    result.update(new_disjoint_adoptions=sorted(disjoint - checked_ids),
+    if autonomous:
+        result["post_run_guard_review"] = {
+            "disjoint_adoptions": revised,
+            "byline_groups": byline_groups(revised, works),
+            "added_papers": sorted(set(revised) - disjoint),
+            "removed_papers": sorted(disjoint - set(revised)),
+        }
+    result.update(disjoint_adoption_byline_groups=byline_groups(disjoint, works),
+                  documents_with_verified_quotes=len({e.document_id for e in reviewed.evidence
+                                                      if e.verification_status == "verified"}),
+                  new_disjoint_adoptions=sorted(disjoint - checked_ids),
                   rechecked_disjoint_adoptions=sorted(disjoint & checked_ids),
                   rejected_actions=sum(not t["ok"] for t in tools), documents_per_target=by_target, adoption_checks=adoption_checks, model=manifest["model"], candidate_snapshot=cfg.agent.candidate_snapshot,
                   calls=len(calls), decisions=len(plans), classifications=len(classifications),
@@ -119,8 +210,12 @@ def audit_llm(folder, *, report=False):
 
 
 if __name__ == "__main__":
-    folder = Path(sys.argv[1])
-    summary = audit_llm(folder, report=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--autonomous", action="store_true", help="Require live unseeded selection and isolated PDFs")
+    args = parser.parse_args()
+    folder = args.folder
+    summary = audit_llm(folder, report=True, autonomous=args.autonomous)
     (folder / "llm_audit.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    sys.exit(int(bool(summary["errors"])))
+    raise SystemExit(int(bool(summary["errors"])))

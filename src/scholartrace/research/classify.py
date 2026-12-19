@@ -323,7 +323,7 @@ def adoption_supported(quote: str, target_title: str = "") -> bool:
 
 
 _ADOPTION_VERB = re.compile(
-    r"\b(use[ds]?|adopt|appl(y|ied)|employ|follow|based on|build on|built on|"
+    r"\b(use[ds]?|adopt|appl(y|ied)|employ|follow(?:s|ed|ing)?|based on|build on|built on|"
     r"leverage|incorporat\w*|utiliz\w*|extend\w*|improv\w*|augment\w*|"
     r"enhanc\w*|modif\w*|combin\w*)\b",
     re.IGNORECASE,

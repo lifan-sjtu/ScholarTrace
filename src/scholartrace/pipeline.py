@@ -103,4 +103,5 @@ def build_context(config: Config, store: RunStore | None = None) -> ToolContext:
 
         graph = SnapshotGraph(config.run.output_root, config.agent.candidate_snapshot)
         return ToolContext(config, store=store, semantic_scholar=s2, openalex=graph)
-    return ToolContext(config, store=store, semantic_scholar=s2)
+    pdf_dir = store.run_dir / "pdfs" if store and config.agent.strict_llm else None
+    return ToolContext(config, store=store, semantic_scholar=s2, pdf_dir=pdf_dir)

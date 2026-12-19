@@ -235,6 +235,10 @@ def _quote_targets_paper(
     """
 
     text = quote.lower()
+    # A repository link in a footer can contain a method name without a citation.
+    text = re.sub(r"(?:https?://|(?:github\.)?com/)\S+", "", text)
+    if not text.strip(" .0123456789"):
+        return False
     if marker:
         # A resolved numeric bibliography beats a shared method acronym.
         return any(_contains_marker(g, marker) for g in re.findall(r"\[[\d,; –-]+\]", quote))
@@ -244,6 +248,9 @@ def _quote_targets_paper(
         return True
     if re.search(r"\bsg[- ]?net\b|syntax-guided", title, re.I) and re.search(r"\bsg[- ]?net\b", text):
         return True
+    if re.search(r"\bsg[- ]?net\b|syntax-guided", title, re.I) and re.search(r"\bsem[- ]?bert\b", text):
+        # Same first author and year, but a distinct explicitly named model.
+        return False
     if surname and year:
         # A suffix such as 2020b is local to this bibliography. Without a
         # resolved marker or explicit method name it cannot identify the work.
@@ -349,11 +356,16 @@ def _select_mention(ctx: Any, title: str, mentions: list[Any]) -> tuple[Any, str
 def _reference_cutoff(pages: list[PageText]) -> tuple[int, int] | None:
     """返回参考文献区起点 (page, offset)；找不到时返回 None。"""
 
-    heading = re.compile(r"(?:^|[^A-Za-z])(References?|REFERENCES?|Bibliography|BIBLIOGRAPHY|参考文献)(?=[^A-Za-z]|$)")
+    # ACM front matter includes "ACM Reference Format". Bibliography headings
+    # may instead appear at the very top of a late page, after a running header.
+    heading = re.compile(r"\b(?:References|REFERENCES|Bibliography|BIBLIOGRAPHY|参考文献)\b")
+    total = sum(len(page.text) for page in pages)
+    preceding = total
     for page in reversed(pages):
-        found = [match for match in heading.finditer(page.text) if match.start() > len(page.text) * 0.2]
-        if found:
-            return page.page, found[-1].start()
+        preceding -= len(page.text)
+        for match in reversed(list(heading.finditer(page.text))):
+            if preceding + match.start() >= total * 0.4 or (page is not pages[0] and match.start() == 0):
+                return page.page, match.start()
 
     # 没有明确的“References”标题时，用条目密度兜底：行首 [n] 或 “n.” 的条目连续出现。
     ref_page = None
@@ -705,6 +717,19 @@ class CollectCitationsTool(_Tool):
         return ToolResult(tool=self.spec.name, ok=True, data=data)
 
 
+def pdf_title_conflict(title: str, first_page: str) -> bool:
+    """Flag major mismatches only. Shared title words allow preprint title variants."""
+    import unicodedata
+
+    def words(text):
+        text = unicodedata.normalize("NFKC", text).lower()
+        return set(re.findall(r"[a-z]{4,}", re.sub(r"(?<=[a-z])-\s+(?=[a-z])", "", text)))
+
+    expected = words(title)
+    opening = words(first_page[:1300])
+    return len(expected) >= 5 and len(opening) >= 30 and len(expected & opening) * 2 < len(expected)
+
+
 class FindOpenVersionTool(_Tool):
     spec = ToolSpec(
         name="find_open_version",
@@ -878,6 +903,10 @@ class FindOpenVersionTool(_Tool):
                 parse_status = ParseStatus.FAILED
             if not pages:
                 add_gap(paper_id, "PDF 无可解析正文")
+                continue
+            title = next((c.citing_title for c in state.candidate_citations if c.citing_paper_id == paper_id), "")
+            if pdf_title_conflict(title, pages[0].text):
+                add_gap(paper_id, "PDF 首页与候选题名严重不符，未计入全文覆盖")
                 continue
             ctx.pages[document_id] = pages
             ctx.text[document_id] = " ".join(page.text for page in pages)
@@ -1844,8 +1873,6 @@ def _marker_mentions(pages: list[PageText], marker: str) -> list[Any]:
                 },
             )()
         )
-        if len(found) >= 2:
-            break
     return found
 
 
@@ -1859,6 +1886,8 @@ def _sentence_bounds_for(text: str, start: int, end: int) -> tuple[int, int]:
     ]
     right_candidates = [pos for pos in right_candidates if pos >= 0]
     right = (min(right_candidates) + 1) if right_candidates else min(len(text), end + 300)
+    # Long tables may precede a marker without sentence punctuation.
+    left = max(left, end - 400)
     return left, min(right, left + 700)
 
 

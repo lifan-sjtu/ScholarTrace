@@ -1,0 +1,262 @@
+{
+  "run_id": "autonomous-1219",
+  "per_target": {
+    "openalex:W3035529900": {
+      "openalex_status": "HTTP 429",
+      "opencitations_status": "ok",
+      "opencitations_links": 469,
+      "s2_byline": true,
+      "s2_key": "ACL:2020.acl-main.295",
+      "checked_ids": [],
+      "raw": {
+        "openalex": 0,
+        "semantic_scholar": 500,
+        "arxiv": 0,
+        "opencitations": 29
+      },
+      "s2_status": "ok",
+      "within": 3,
+      "cross": 1,
+      "filtered": 0,
+      "unique": 525,
+      "selected": 120
+    },
+    "openalex:W2998665041": {
+      "openalex_status": "skipped_after_429",
+      "opencitations_status": "ok",
+      "opencitations_links": 92,
+      "s2_byline": true,
+      "s2_key": "ARXIV:1908.05147",
+      "checked_ids": [],
+      "raw": {
+        "openalex": 0,
+        "semantic_scholar": 198,
+        "arxiv": 0,
+        "opencitations": 25
+      },
+      "s2_status": "ok",
+      "within": 0,
+      "cross": 20,
+      "filtered": 0,
+      "unique": 203,
+      "selected": 120
+    }
+  },
+  "raw": {
+    "openalex": 0,
+    "semantic_scholar": 698,
+    "arxiv": 0,
+    "opencitations": 54
+  },
+  "arxiv_role": "PDF host only",
+  "arxiv_documents": 27,
+  "arxiv_checked_quotes": 35,
+  "within": 3,
+  "cross": 21,
+  "filtered": 0,
+  "unique": 728,
+  "selected": 240,
+  "selected_primary_source": {
+    "semantic_scholar": 206,
+    "opencitations": 34
+  },
+  "unique_citing_ids": 239,
+  "included_with_target_author": [],
+  "pdf_title_conflicts": [
+    "doc-0030"
+  ],
+  "documents": 33,
+  "evidence": 44,
+  "checked_quotes": 44,
+  "errors": [],
+  "autonomy": {
+    "no_manual_selection": true,
+    "live_candidates": true,
+    "fresh_start": true,
+    "isolated_pdfs": true,
+    "model_selected_documents": true
+  },
+  "usable_documents": 32,
+  "post_run_guard_review": {
+    "disjoint_adoptions": {
+      "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d": [
+        {
+          "evidence": "ev-0001",
+          "page": 3
+        },
+        {
+          "evidence": "ev-0002",
+          "page": 4
+        },
+        {
+          "evidence": "ev-0003",
+          "page": 6
+        }
+      ],
+      "s2:dcffef7c94546389c02c837e0e9290039938b4d2": [
+        {
+          "evidence": "ev-0019",
+          "page": 4
+        }
+      ],
+      "s2:bd5d37404113c8802929ef63763116ae07175c10": [
+        {
+          "evidence": "ev-0021",
+          "page": 8
+        }
+      ],
+      "openalex:W3162233300": [
+        {
+          "evidence": "ev-0029",
+          "page": 4
+        }
+      ],
+      "s2:5a829129e8357ba14143a30c93d971941ae9d255": [
+        {
+          "evidence": "ev-0037",
+          "page": 5
+        }
+      ]
+    },
+    "byline_groups": [
+      [
+        "openalex:W3162233300"
+      ],
+      [
+        "s2:5a829129e8357ba14143a30c93d971941ae9d255"
+      ],
+      [
+        "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d"
+      ],
+      [
+        "s2:bd5d37404113c8802929ef63763116ae07175c10"
+      ],
+      [
+        "s2:dcffef7c94546389c02c837e0e9290039938b4d2"
+      ]
+    ],
+    "added_papers": [
+      "s2:5a829129e8357ba14143a30c93d971941ae9d255",
+      "s2:bd5d37404113c8802929ef63763116ae07175c10",
+      "s2:dcffef7c94546389c02c837e0e9290039938b4d2"
+    ],
+    "removed_papers": []
+  },
+  "disjoint_adoption_byline_groups": [
+    [
+      "openalex:W3162233300"
+    ],
+    [
+      "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d"
+    ]
+  ],
+  "documents_with_verified_quotes": 23,
+  "new_disjoint_adoptions": [
+    "openalex:W3162233300",
+    "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d"
+  ],
+  "rechecked_disjoint_adoptions": [],
+  "rejected_actions": 1,
+  "documents_per_target": {
+    "openalex:W3035529900": 18,
+    "openalex:W2998665041": 14
+  },
+  "adoption_checks": [
+    {
+      "evidence": "ev-0001",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 3,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0002",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 4,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0003",
+      "paper": "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d",
+      "recheck": false,
+      "page": 6,
+      "relation": "disjoint",
+      "complete_openalex": false,
+      "complete_s2": true
+    },
+    {
+      "evidence": "ev-0029",
+      "paper": "openalex:W3162233300",
+      "recheck": false,
+      "page": 4,
+      "relation": "disjoint",
+      "complete_openalex": true,
+      "complete_s2": true
+    }
+  ],
+  "model": "deepseek-chat",
+  "candidate_snapshot": null,
+  "calls": 113,
+  "decisions": 56,
+  "classifications": 44,
+  "verifications": {
+    "insufficient": 5,
+    "verified": 6
+  },
+  "excluded": [
+    "ev-0035",
+    "ev-0044"
+  ],
+  "retained": 42,
+  "teams": {
+    "target_author": {
+      "label": "目标作者参与",
+      "candidate_edges": 2,
+      "verified_edges": 0,
+      "verified_quotes": 0,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "shared_author": {
+      "label": "有共同作者",
+      "candidate_edges": 21,
+      "verified_edges": 0,
+      "verified_quotes": 0,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "unknown": {
+      "label": "署名关系待核",
+      "candidate_edges": 22,
+      "verified_edges": 4,
+      "verified_quotes": 10,
+      "adoption_edges": 0,
+      "adoption_papers": [],
+      "adoption_evidence": []
+    },
+    "disjoint": {
+      "label": "未发现共同署名",
+      "candidate_edges": 195,
+      "verified_edges": 19,
+      "verified_quotes": 32,
+      "adoption_edges": 2,
+      "adoption_papers": [
+        "openalex:W3162233300",
+        "s2:671a74a27d3dc8577c9b74cd3e45574b8d7a6f6d"
+      ],
+      "adoption_evidence": [
+        "ev-0001",
+        "ev-0002",
+        "ev-0003",
+        "ev-0029"
+      ]
+    }
+  }
+}

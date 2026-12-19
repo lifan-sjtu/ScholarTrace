@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from scholartrace.research.fulltext import extract_pages
+from scholartrace.tools.builtin import pdf_title_conflict
 
 
 def normalize(text):
@@ -53,6 +54,8 @@ def audit(folder):
     pages = {}
     doc_ids = {}
     arxiv = set()
+    conflicts = []
+    titles = {c["citing_paper_id"]: c["citing_title"] for c in citations}
     for doc in docs:
         path = Path(doc["local_path"])
         did = doc["document_id"]
@@ -62,14 +65,17 @@ def audit(folder):
         doc_ids[did] = doc["paper_id"]
         if urlparse(doc["url"] or "").hostname in {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}:
             arxiv.add(did)
-        for page in extract_pages(path):
+        extracted = extract_pages(path)
+        if extracted and pdf_title_conflict(titles.get(doc["paper_id"], ""), extracted[0].text):
+            conflicts.append(did)
+        for page in extracted:
             pages[did, page.page] = normalize(page.text)
     for item in evidence:
         if item["verification_status"] != "verified":
             continue
         did = item["document_id"]
         cite = by_id.get(item["citation_id"])
-        if (not cite or cite["citing_paper_id"] != doc_ids.get(did) or not item["quote"]
+        if (did in conflicts or not cite or cite["citing_paper_id"] != doc_ids.get(did) or not item["quote"]
                 or normalize(item["quote"]) not in pages.get((did, item["page"]), "")):
             errors.append(f"quote or link: {item['evidence_id']}")
         else:
@@ -84,7 +90,7 @@ def audit(folder):
         "selected_primary_source": dict(Counter(c["source"] for c in citations)),
         "unique_citing_ids": len({c["citing_paper_id"] for c in citations}),
         "included_with_target_author": overlap,
-        "documents": len(docs), "evidence": len(evidence), "checked_quotes": len(checked),
+        "pdf_title_conflicts": conflicts, "documents": len(docs), "evidence": len(evidence), "checked_quotes": len(checked),
         "errors": errors,
     }
 
