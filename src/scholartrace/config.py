@@ -124,6 +124,8 @@ class ClassificationSettings(_Model):
 
     @model_validator(mode="after")
     def _expand_needs_context(self) -> ClassificationSettings:
+        if self.reflect and (self.mode != "llm" or not self.use_context or not self.use_guards):
+            raise ValueError("reflect 需要 LLM 分类、上下文和归因校验")
         if self.expand_context and not self.use_context:
             raise ValueError("expand_context=true 需要 use_context=true")
         return self

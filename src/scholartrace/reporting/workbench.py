@@ -72,6 +72,7 @@ def details(folder):
                 docs=len(docs), candidates=len(edges), quotes=len(quotes),
                 audit="passed" if passed else "failed" if audit.get("errors") else "none",
                 groups=len(audit.get("disjoint_adoption_byline_groups", [])) if passed else None,
+                reflection=audit.get("reflection") if passed else None,
                 people=len(state.get("verifications", [])),
                 verified=sum(v.get("status") == "verified" for v in state.get("verifications", [])),
                 gaps=len(state.get("gaps", [])), dashboard=bool(state),

@@ -967,7 +967,7 @@ class Controller:
                 "ok": result.ok,
                 "error": result.error,
                 "result_id": decision.result_id,
-                "data": _trim_observation(result.data),
+                "data": result.data if decision.action == "find_open_version" else _trim_observation(result.data),
             },
         )
 

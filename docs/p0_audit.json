@@ -1,0 +1,403 @@
+{
+  "run_id": "p0-1219a",
+  "model": "deepseek-chat",
+  "raw": {
+    "openalex": 0,
+    "semantic_scholar": 183,
+    "arxiv": 0,
+    "opencitations": 106
+  },
+  "within": 1,
+  "cross": 77,
+  "filtered": 1,
+  "unique": 210,
+  "unique_citing_ids": 204,
+  "arxiv_documents": 15,
+  "documents": 21,
+  "checked_quotes": 18,
+  "documents_with_verified_quotes": 14,
+  "non_fulltext_contexts": 14,
+  "errors": [],
+  "autonomy": {
+    "no_manual_selection": true,
+    "live_candidates": true,
+    "fresh_start": true,
+    "isolated_pdfs": true,
+    "model_selected_documents": true,
+    "no_seed_papers": true,
+    "verified_pool": true,
+    "live_selection": true
+  },
+  "reflection": {
+    "actions": {
+      "keep": 15,
+      "context": 2,
+      "table": 1
+    },
+    "changed": 1,
+    "anchored": 2,
+    "with_table_candidates": 2
+  },
+  "calls": 110,
+  "decisions": 53,
+  "classifications": 32,
+  "verifications": {
+    "verified": 3
+  },
+  "rejected_actions": 1,
+  "documents_per_target": {
+    "openalex:W3115467422": 6,
+    "openalex:W2969696767": 5,
+    "openalex:W4313591130": 5,
+    "openalex:W2803739890": 5
+  },
+  "disjoint_adoption_byline_groups": [],
+  "selection": {
+    "ids": [
+      "openalex:W3115467422",
+      "openalex:W2969696767",
+      "openalex:W4313591130",
+      "openalex:W2803739890"
+    ],
+    "reason": "选择高被引、原创方法论文，覆盖语言表示、NMT上下文建模、多模态及领域适应，均有DOI且可核查，作者团队规模适中，年份分布合理，避免综述。"
+  },
+  "papers": [
+    {
+      "title": "SG-Net: Syntax Guided Transformer for Language Representation",
+      "paper_id": "openalex:W3115467422",
+      "year": 2020,
+      "doi": "10.1109/tpami.2020.3046683"
+    },
+    {
+      "title": "Neural Machine Translation With Sentence-Level Topic Context",
+      "paper_id": "openalex:W2969696767",
+      "year": 2019,
+      "doi": "10.1109/taslp.2019.2937190"
+    },
+    {
+      "title": "Universal Multimodal Representation for Language Understanding",
+      "paper_id": "openalex:W4313591130",
+      "year": 2023,
+      "doi": "10.1109/tpami.2023.3234170"
+    },
+    {
+      "title": "Sentence Selection and Weighting for Neural Machine Translation Domain Adaptation",
+      "paper_id": "openalex:W2803739890",
+      "year": 2018,
+      "doi": "10.1109/taslp.2018.2837223"
+    }
+  ],
+  "documents_sha256": {
+    "doc-0001": "4f05332fd14b50e23c9f4b2066304e193725bf53e24f9568664c84540ef69c42",
+    "doc-0002": "c9046f43b2f5ad90a4f38d02386ad4030b455a8e4915ecdc791c6046ecc969f4",
+    "doc-0003": "ed3e499ab73d544adaaea3bea89dac6f2c08b211cbaf2608b8d7abeb43a921b1",
+    "doc-0004": "2654308d371c86a9071397cee81221f09f72dde383bd18df27bf6acc3abe7a2f",
+    "doc-0005": "597d6034cba8d61c2393ee5e27c38029688bcdcbc3077577249423fe9d72b63e",
+    "doc-0006": "b56a1c73ec5141b5caa178293c36d63793c33c0e0084bada6f70f6b63f3ccdab",
+    "doc-0007": "82c3f82dc7dc36f821839895da4389ce5b975d8a055fd91981e6122ee0ac5953",
+    "doc-0008": "374f60cd9560de20389b037749a7308ad1c94f9b1a84609773d077e070725e9d",
+    "doc-0009": "2d42fdee98d90c849b9f1344a93ace46ee113b8d92af322fbb325a94d90c77be",
+    "doc-0010": "22ef2e9c3c5fb699dc8a3cec9650a37523e88e6b58ff74cda3fd7a4443f52bc4",
+    "doc-0011": "7831c1752b4b4f2ad0a8dd46531c574adb58cc9134a73c1821a2a7fbab812173",
+    "doc-0012": "fdb1af13fb752d61704c567d8cfe49a40ffe2867ed642ed202b0a025e03b9486",
+    "doc-0013": "ca686e5cfb0b4f45fbe912fc355fc667887e04a118e2591b3b92e71ef80ba7fe",
+    "doc-0014": "82e6b8a672d73134030d718a75ddafe67d7653f61a8c8d3b7052df7401b93895",
+    "doc-0015": "2df743d58557fb8eca643ff6be276f23bdb7d1b2094e5b4f4d37bf48556ee9c4",
+    "doc-0016": "ab4c78be9917c0473c01e9715f5c991e3dbf77f4af55a53889b4daa9eec9163c",
+    "doc-0017": "29357d1d225257a5115189f466f30b6b1c58d9b6e45350adffdd74a7acbf2c20",
+    "doc-0018": "e71ca5ce3fed9653d86ceb5f828d5dbf0097bd67c65da6cc871a5e15ccfc7cf0",
+    "doc-0019": "6ae1a5c9bc5b43d3efea77bfa6a84c6629ff474b47344555b42079bdfcbd194f",
+    "doc-0020": "ea8890511043d44d1637b935c240baf585a18f9d079fd95b889feadc6f1e6f6c",
+    "doc-0021": "13dd28e1b7bc8ef0794f23e25abb52056154406d8c405d663418670b3ea71902"
+  },
+  "trace": [
+    {
+      "evidence_id": "ev-0006",
+      "document_id": "doc-0002",
+      "citation_id": "cit-0113",
+      "page": 1,
+      "offsets": [
+        2449,
+        2668
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0010",
+      "document_id": "doc-0003",
+      "citation_id": "cit-0062",
+      "page": 2,
+      "offsets": [
+        1891,
+        2009
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0014",
+      "document_id": "doc-0005",
+      "citation_id": "cit-0004",
+      "page": 3,
+      "offsets": [
+        1073,
+        1277
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0015",
+      "document_id": "doc-0005",
+      "citation_id": "cit-0004",
+      "page": 3,
+      "offsets": [
+        882,
+        1072
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0017",
+      "document_id": "doc-0006",
+      "citation_id": "cit-0009",
+      "page": 1,
+      "offsets": [
+        2722,
+        2881
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0018",
+      "document_id": "doc-0009",
+      "citation_id": "cit-0068",
+      "page": 1,
+      "offsets": [
+        3194,
+        3353
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0020",
+      "document_id": "doc-0011",
+      "citation_id": "cit-0158",
+      "page": 2,
+      "offsets": [
+        2585,
+        2792
+      ],
+      "citation_types": [
+        "method_extension"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0021",
+      "document_id": "doc-0011",
+      "citation_id": "cit-0158",
+      "page": 6,
+      "offsets": [
+        344,
+        461
+      ],
+      "citation_types": [
+        "comparison"
+      ],
+      "sentiment": "negative",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0022",
+      "document_id": "doc-0011",
+      "citation_id": "cit-0158",
+      "page": 3,
+      "offsets": [
+        884,
+        1115
+      ],
+      "citation_types": [
+        "other"
+      ],
+      "sentiment": "unknown",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0023",
+      "document_id": "doc-0013",
+      "citation_id": "cit-0117",
+      "page": 3,
+      "offsets": [
+        848,
+        1046
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0024",
+      "document_id": "doc-0014",
+      "citation_id": "cit-0118",
+      "page": 3,
+      "offsets": [
+        0,
+        127
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0025",
+      "document_id": "doc-0015",
+      "citation_id": "cit-0160",
+      "page": 2,
+      "offsets": [
+        1524,
+        1682
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0026",
+      "document_id": "doc-0016",
+      "citation_id": "cit-0161",
+      "page": 2,
+      "offsets": [
+        1369,
+        1485
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0027",
+      "document_id": "doc-0016",
+      "citation_id": "cit-0161",
+      "page": 2,
+      "offsets": [
+        419,
+        736
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0028",
+      "document_id": "doc-0017",
+      "citation_id": "cit-0011",
+      "page": 2,
+      "offsets": [
+        3603,
+        3796
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0029",
+      "document_id": "doc-0018",
+      "citation_id": "cit-0069",
+      "page": 1,
+      "offsets": [
+        3832,
+        4017
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0030",
+      "document_id": "doc-0019",
+      "citation_id": "cit-0119",
+      "page": 3,
+      "offsets": [
+        0,
+        348
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    },
+    {
+      "evidence_id": "ev-0031",
+      "document_id": "doc-0021",
+      "citation_id": "cit-0012",
+      "page": 3,
+      "offsets": [
+        753,
+        1176
+      ],
+      "citation_types": [
+        "background"
+      ],
+      "sentiment": "neutral",
+      "included": false,
+      "adoption_verified": false
+    }
+  ]
+}

@@ -227,9 +227,13 @@ ACL_ROSTER = "https://www.aclweb.org/aclwiki/ACL_Fellows"
 
 
 def parse_acl_roster(html):
+    from lxml.etree import ParserError
     from lxml.html import fromstring
 
-    doc = fromstring(html)
+    try:
+        doc = fromstring(html)
+    except ParserError:
+        return {}
     roster = {}
     for heading in doc.xpath("//h2"):
         label = heading.text_content().strip()

@@ -42,6 +42,23 @@ def byline_groups(paper_ids, works):
     return sorted(sorted(papers) for _, papers in groups)
 
 
+def download_records(data):
+    if "documents" in data:
+        return data["documents"]
+    # Older logs truncated long batches after the first field. Decode only a complete
+    # leading documents array. Never infer missing IDs or hashes from the end state.
+    prefix = '{"documents": '
+    preview = data.get("preview") or ""
+    if data.get("truncated") and preview.startswith(prefix):
+        try:
+            docs, end = json.JSONDecoder().raw_decode(preview, len(prefix))
+        except ValueError:
+            return []
+        if isinstance(docs, list) and preview[end:end+1] in (",", "}"):
+            return docs
+    return []
+
+
 def autonomy_checks(folder, cfg, manifest, stats, plans, edges, documents, tools):
     selection = cfg.run.selection
     initial = plans[0]["request"]["context"]["state"]["counts"] if plans else {}
@@ -56,7 +73,7 @@ def autonomy_checks(folder, cfg, manifest, stats, plans, edges, documents, tools
         requested = {edges[key].citing_paper_id if key in edges else key for key in ids}
         for call in successful:
             if call["arguments"] == args:
-                for doc in call["data"].get("documents", []):
+                for doc in download_records(call["data"]):
                     if doc["paper_id"] in requested:
                         trace.add((doc["document_id"], doc["paper_id"], doc["sha256"]))
     return {

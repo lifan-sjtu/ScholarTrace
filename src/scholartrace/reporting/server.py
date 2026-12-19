@@ -57,6 +57,15 @@ def _build_handler(run_root: Path):
             if (self.path != "/api/start" or self.client_address[0] != "127.0.0.1"
                     or self.headers.get("Origin") != origin or self.headers.get("Host") != origin[7:]
                     or self.headers.get("Content-Type") != "application/json"):
+                # A close with unread POST data can reset the socket on Windows.
+                # Drain only bounded bodies, without parsing or launching a job.
+                length = self.headers.get("Content-Length", "")
+                if re.fullmatch(r"[0-9]{1,4}", length) and 0 < int(length) <= 4096:
+                    self.connection.settimeout(2)
+                    try:
+                        self.rfile.read(int(length))
+                    except OSError:
+                        pass
                 return self._json({"error": "请使用本机 127.0.0.1 地址打开工作台"}, 403)
             try:
                 size = int(self.headers.get("Content-Length", 0))

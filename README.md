@@ -19,7 +19,19 @@ python -m pip install -e ".[dev]"
 python -m scholartrace.cli serve --port 8787
 ~~~
 
-打开 [本机工作台](http://127.0.0.1:8787/)，选择课程样例或自定义学者。配置试跑不消耗模型额度。正式调研需要在项目根目录配置 .env，每次新建独立运行，完成后自动执行自主审计。运行与审计期间保持终端开启。
+打开 [本机工作台](http://127.0.0.1:8787/)，默认使用自主选篇，也可切换到固定两篇的课程样例或自定义学者。配置试跑不消耗模型额度。正式调研需要在项目根目录配置 .env，每次新建独立运行，完成后自动执行自主审计。运行与审计期间保持终端开启。
+
+## 完全自主调研
+
+使用 [P0 配置](configs/autonomous_p0.yaml) 只指定目标学者，模型根据实时作品选出四篇代表作。每次运行使用新的编号。下列命令适用于已激活 py311 的 PowerShell。
+
+~~~powershell
+$id = "live-" + (Get-Date -Format "yyyyMMdd-HHmmss")
+python -m scholartrace.cli research --config configs/autonomous_p0.yaml --policy llm --classification-mode llm --run-id $id
+if ($LASTEXITCODE -eq 0) { python scripts/audit_llm.py "outputs/runs/$id" --unseeded }
+~~~
+
+[运行记录与证据边界](docs/p0_live.md)说明作品来源、身份核验、模型复判与全文证据的统计方式。仅有数据库引用片段时不计为全文验证。复核时优先查看每条引文的页码、原文及参考文献编号。
 
 ## 当前状态
 

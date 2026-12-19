@@ -73,7 +73,7 @@ class ToolContext:
         从官方页面/ORCID 雇佣记录核验头衔，不能只凭 h-index 下结论。
         """
 
-        key = short_id(str(author_id))
+        key = short_id(str(author_id)).removeprefix("openalex:")
         if key in self.authors:
             return self.authors[key]
         try:

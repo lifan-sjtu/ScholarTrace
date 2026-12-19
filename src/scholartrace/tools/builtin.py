@@ -29,6 +29,7 @@ from ..research.author_resolution import (
 from ..research.citations import collect_candidate_citations, paper_key
 from ..research.classify import citation_reference_count, classify_text
 from ..research.fulltext import (
+    Mention,
     PageText,
     citation_needles,
     detect_section_from_pdf,
@@ -252,6 +253,24 @@ _EVAL_CUES = re.compile(
     r"(?i)\b(adopt|follow|use[sd]?|employ|build(?:s|ing)?\s+on|extend|improv|outperform|better|"
     r"effective|achiev|superior|state-of-the-art|based?\s+on|incorporat|leverage|enabl)\b"
 )
+
+
+def _page_clause(item, text, surname, marker):
+    """Keep only a complete on-page citation clause when the sentence continues on the next page."""
+    if item.end <= len(text) or not surname or not marker.startswith("author-year:"):
+        return item
+    prefix = text[item.start:]
+    if not prefix or not item.quote.startswith(prefix):
+        return item
+    year = marker.partition(":")[2]
+    label = re.search(rf"\b{re.escape(surname)}\s+et\s+al\.?,\s+{re.escape(year)}\b", prefix, re.I)
+    if label:
+        stop = re.search(r"\)(?=,\s+)", prefix[label.end():])
+        if stop:
+            clause = prefix[:label.end()+stop.end()]
+            if len(clause) >= 50 and clause.count("(") == clause.count(")"):
+                return Mention(item.needle, item.page, clause, item.start, item.start+len(clause))
+    return item
 
 
 def _quote_targets_paper(
@@ -1200,6 +1219,9 @@ class LocateCitationTool(MatchReferenceTool):
         if local_year:
             needle_list.extend(citation_needles("", first_author_surname=_first_surname(authors), year=local_year))
         mentions = find_mentions(pages, needle_list, per_needle=3)
+        if local_year:
+            texts = {page.page: page.text for page in pages}
+            mentions = [_page_clause(m, texts[m.page], _first_surname(authors), marker) for m in mentions]
         tokens = _title_tokens(title)
         if tokens:
             # Only an exact local label can bypass the nearby title-word check.
@@ -1626,10 +1648,17 @@ class VerifyScholarTool(_Tool):
     def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
         ctx = self.context
         author_id = str(arguments["author_id"])
-        if not author_id.startswith("openalex:"):
+        if re.fullmatch(r"s2:\d+", author_id):
+            profile = ctx.authors.get(author_id)
+            if not profile or not any(author_id in e.notable_author_ids for e in state.evidence):
+                raise ValueError("缺少已绑定的 Semantic Scholar 作者档案")
+            author = SimpleNamespace(author_id=author_id, name=profile["name"], orcid=profile["orcid"],
+                                     affiliations=profile["institutions"])
+        elif re.fullmatch(r"openalex:A\d+", author_id):
+            record = ctx.openalex.get_author(author_id.split(":", 1)[1])
+            author = build_author(record)
+        else:
             return ToolResult(tool=self.spec.name, ok=False, error=f"暂不支持该作者 ID：{author_id}")
-        record = ctx.openalex.get_author(author_id.split(":", 1)[1])
-        author = build_author(record)
         organization = str(arguments.get("organization") or (author.affiliations[0] if author.affiliations else ""))
         url = str(arguments.get("url") or "").strip()
         if getattr(getattr(getattr(ctx, "config", None), "agent", None), "strict_llm", False):

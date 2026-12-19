@@ -81,11 +81,44 @@ def _compatible(a, b):
                     for x, y in zip(left[:-1], right[:-1], strict=True)))
 
 
+def s2_profile(ctx, sid):
+    key = f"s2:{sid}"
+    if not re.fullmatch(r"\d+", str(sid)) or not getattr(ctx, "semantic_scholar", None):
+        return {}
+    if key in ctx.authors:
+        return ctx.authors[key]
+    try:
+        record = ctx.semantic_scholar.author_profile(sid)
+    except ProviderError:
+        return {}
+    if str(record.get("authorId")) != str(sid):
+        return {}
+    orcid = str((record.get("externalIds") or {}).get("ORCID") or "").removeprefix("https://orcid.org/")
+    profile = {"author_id": key, "name": record.get("name"), "h_index": int(record.get("hIndex") or 0),
+               "orcid": orcid if re.fullmatch(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]", orcid) else None,
+               "institutions": record.get("affiliations") or []}
+    ctx.authors[key] = profile
+    return profile
+
+
+def external_author(ctx, key, profile):
+    target = getattr(getattr(ctx, "config", None), "target", None)
+    if not target:
+        return True
+    aid = getattr(target, "openalex_id", None)
+    names = (getattr(target, "name", ""), getattr(target, "english_name", ""))
+    if (aid and key == "openalex:" + short_id(aid)) or (
+        profile.get("orcid") and profile["orcid"] == getattr(target, "orcid", None)
+    ):
+        return False
+    return norm(profile.get("name")) not in {norm(name) for name in names}
+
+
 def leads(ctx, work, threshold):
     from .identity import acl_entry
 
     authors = work.get("authors") or []
-    bridge = "direct"
+    bridge = "direct" if all(a.get("author_id") for a in authors) else "unresolved"
     if work.get("doi") and any(not a.get("author_id") for a in authors):
         record = resolve(ctx.openalex, work["doi"])
         other = slim_citing_work(record) if record else {}
@@ -99,25 +132,43 @@ def leads(ctx, work, threshold):
             bridge = "doi_title_byline"
             for a, b in zip(authors, other["authors"], strict=True):
                 if norm(a["name"]) == norm(b["name"]) and not a.get("author_id"):
-                    aligned.append({**b, "orcid": a.get("orcid") or b.get("orcid")})
+                    aligned.append({**b, "s2_id": a.get("s2_id"), "orcid": a.get("orcid") or b.get("orcid")})
                 else:
                     aligned.append(a)
                     if not a.get("author_id"):
                         bridge = "partial_byline"
             authors = aligned
+    if not hasattr(ctx, "byline_links"):
+        ctx.byline_links = {}
     found = []
     rows = []
-    for a in (authors if len(authors) <= 12 else authors[:6] + authors[-6:]):
+    selected = authors if len(authors) <= 12 else authors[:6] + authors[-6:]
+
+    def lookup(a):
         key = a.get("author_id")
+        sid = a.get("s2_id")
+        if not key and sid:
+            key = ctx.byline_links.get((sid, norm(a["name"])))
         profile = ctx.author_summary(key) if key else {}
-        if profile and not profile.get("name"):
-            profile = {}
+        if not profile.get("name") and a.get("s2_id"):
+            profile = s2_profile(ctx, a["s2_id"])
+            key = profile.get("author_id")
+        return a, key, profile
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        profiles = list(pool.map(lookup, selected))
+    for a, key, profile in profiles:
         matched = bool(key and norm(a["name"]) and norm(a["name"]) == norm(profile.get("name"))
                        and (not a.get("orcid") or not profile.get("orcid") or a["orcid"] == profile["orcid"]))
         award = acl_entry(ctx, a["name"], profile.get("institutions", [])) if matched and hasattr(ctx, "acl_roster") else None
-        if matched and (profile["h_index"] >= threshold or award):
+        if matched and key.startswith("openalex:") and a.get("s2_id") and a.get("author_id"):
+            pair = (a["s2_id"], norm(a["name"]))
+            if ctx.byline_links.setdefault(pair, key) != key:
+                ctx.byline_links[pair] = None
+        external = matched and external_author(ctx, key, profile)
+        if external and (profile["h_index"] >= threshold or award):
             found.append(key)
-        rows.append({"name": a["name"], "id": key, "matched": matched, "h": profile.get("h_index"),
+        rows.append({"name": a["name"], "id": key, "s2_id": a.get("s2_id"), "matched": matched, "external": external, "h": profile.get("h_index"),
                      "orcid": profile.get("orcid"), "acl": bool(award)})
     ctx.store.append_jsonl("identity_trace.jsonl", {"paper": work.get("paper_id"), "bridge": bridge,
                            "doi": work.get("doi"), "authors": rows, "threshold": threshold, "leads": found})

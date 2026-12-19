@@ -139,3 +139,64 @@ def test_acl_fellow_requires_same_name_and_institution():
     assert acl_entry(ctx, "Jun Xu", ["Example Lab"])["title_or_award"] == "ACL Fellow 2016"
     roster["jo li"] *= 2
     assert not acl_entry(ctx, "Jo Li", ["Example University"])
+
+
+@pytest.mark.parametrize("sid,name,ok", [("23", "Lin Wu", True), ("24", "Lin Wu", False), ("23", "Liu Wu", False)])
+def test_s2_only_lead(tmp_path, sid, name, ok):
+    from scholartrace.tools.builtin import VerifyScholarTool
+
+    profile = dict(authorId=sid, name=name, hIndex=58, externalIds={})
+    ctx = NS(store=RunStore(tmp_path, "test"), authors={}, semantic_scholar=NS(author_profile=lambda _: profile),
+             config=NS(agent=NS(strict_llm=True)))
+    ids = leads(ctx, dict(authors=[dict(name="Lin Wu", s2_id="23")]), 40)
+    assert ids == (["s2:23"] if ok else [])
+    if ok:
+        state = NS(evidence=[NS(notable_author_ids=ids)])
+        result = VerifyScholarTool(ctx).run(dict(author_id=ids[0], url="https://example.com"), state)
+        assert result.ok and result.data["verifications"][0]["status"] == "insufficient"
+
+
+def test_audit_only_reads_complete_leading_documents(monkeypatch):
+    import json
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path("scripts").resolve()))
+    from audit_llm import download_records
+
+    docs = [{"paper_id": "s2:x", "document_id": "doc-0001", "sha256": "a" * 64}]
+    text = json.dumps({"documents": docs, "evidence": ["x" * 1000]})
+    assert download_records(dict(truncated=True, preview=text[:250])) == docs
+    assert not download_records(dict(truncated=True, preview=text[:70]))
+    assert not download_records(dict(truncated=True, preview="other" + text))
+
+
+def test_cross_page_clause_requires_complete_local_label():
+    from scholartrace.research.fulltext import Mention
+    from scholartrace.tools.builtin import _page_clause
+
+    clause = "This includes structural attention in the encoder (Xu et al., 2020)"
+    page = "Start. " + clause + ", additional models"
+    item = Mention("Xu", 1, page[7:] + " are discussed later.", 7, len(page)+21)
+    result = _page_clause(item, page, "Xu", "author-year:2020")
+    assert page[result.start:result.end] == result.quote == clause
+    assert _page_clause(item, page, "Xu", "author-year:2020a") == item
+    assert _page_clause(item, page[:page.index(")")], "Xu", "author-year:2020") == item
+
+
+def test_openalex_namespace_is_removed_before_profile_check():
+    from scholartrace.tools.context import ToolContext
+
+    ctx = NS(authors={}, openalex=NS(get_author=lambda _: dict(id="https://openalex.org/A42",
+                                                              display_name="Mei Chen", summary_stats={"h_index": 55})))
+    assert ToolContext.author_summary(ctx, "openalex:A42")["h_index"] == 55
+    assert ToolContext.author_summary(ctx, "openalex:A43")["name"] == ""
+
+
+def test_target_exclusion_and_prior_same_byline_link(tmp_path):
+    ctx = NS(store=RunStore(tmp_path, "test"), config=NS(target=NS(name="Jo Wu", openalex_id="A1")),
+             author_summary=lambda k: {"name": "Jo Wu" if k.endswith("1") else "Yun Li", "h_index": 55})
+    authors = [dict(name="Jo Wu", author_id="openalex:A1", s2_id="87"),
+               dict(name="Yun Li", author_id="openalex:A2", s2_id="88")]
+    assert leads(ctx, dict(authors=authors), 40) == ["openalex:A2"]
+    assert leads(ctx, dict(authors=[dict(name="Yun Li", s2_id="88")]), 40) == ["openalex:A2"]
+    assert leads(ctx, dict(authors=[dict(name="Jun Li", s2_id="88")]), 40) == []

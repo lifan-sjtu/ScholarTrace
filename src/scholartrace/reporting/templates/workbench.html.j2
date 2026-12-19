@@ -87,6 +87,7 @@ async function refresh(){
  else{
  html+='<div class="stats">'+[['候选关系',d.candidates],['已解析全文',d.docs],['全文短引',d.quotes],['采用署名组',d.groups??'—']].map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div>'
  html+='<h2>代表作引用路径</h2>'
+ if(d.reflection){const a=d.reflection.actions;html+='<p>模型复核 · 维持 '+Number(a.keep||0)+' 条 · 跨段补查 '+Number(a.context||0)+' 条 · 查表 '+Number(a.table||0)+' 条 · 暂缓 '+Number(a.abstain||0)+' 条 · 标签或倾向变更 '+Number(d.reflection.changed)+' 条</p>'}
  for(const p of d.papers)html+='<div class="paper"><b>'+safe(p.title)+'</b><div class="track">'+['候选','全文','短引','采用'].map((k,i)=>'<span>'+k+'<em>'+[p.candidates,p.docs,p.quotes,p.adopted][i]+'</em></span>').join('<i></i>')+'</div></div>'
  html+='<p class="muted">采用按无共同署名的论文计，署名组需通过自主审计。短引按条计。</p><p>身份核验通过 '+d.verified+' / '+d.people+' 人　缺口记录 '+d.gaps+' 条</p>'
  }

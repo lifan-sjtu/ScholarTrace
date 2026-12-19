@@ -23,6 +23,9 @@ class SemanticScholarClient:
     def close(self) -> None:
         self._http.close()
 
+    def author_profile(self, author_id: str) -> dict[str, Any]:
+        return self._http.get_json(f"/author/{author_id}", {"fields": "name,externalIds,hIndex,affiliations"})
+
     def search_authors(self, query: str, *, limit: int = 50) -> list[dict[str, Any]]:
         data = self._http.get_json(
             "/author/search",
