@@ -119,12 +119,21 @@ def analyze_coverage(state: Any, config_or_selection: Any) -> dict[str, Any]:
         if getattr(cite, "citing_title", ""):
             title_by_id[citing] = cite.citing_title
 
+    # A title alias can collapse duplicate counts, but cannot create an unseen
+    # target/document pair. Only the exact citing ID went through pending_pairs.
+    parsed_ids = {normalize_id(doc.paper_id) for doc in parsed_docs}
+    direct = {}
+    for cite in getattr(state, "candidate_citations", []):
+        cid = normalize_id(cite.citing_paper_id)
+        if cid in parsed_ids:
+            direct.setdefault(normalize_id(cite.cited_paper_id), set()).add(canonical.get(cid, cid))
+
     per_paper: dict[str, dict[str, Any]] = {}
     deficits: dict[str, int] = {}
     for paper in getattr(state, "representative_papers", []):
         pid = normalize_id(paper.paper_id)
         linked = linked_by_paper.get(pid, set())
-        covered = linked & valid_doc_ids
+        covered = linked & direct.get(pid, set())
         attemptable = linked - exhausted
         achievable = len(attemptable)
         # 覆盖门槛是严格验收要求，不因候选供给不足或下载失败而自动降低；

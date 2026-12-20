@@ -151,3 +151,15 @@ def test_review_detection_without_title_or_id_allowlist():
     assert signal("This survey paper analyzes methods") == "abstract"
     assert signal("We compare with a previous survey") == "no_signal"
     assert review_signal({}) == "unknown"
+
+
+def test_title_alias_deduplicates_but_never_invents_coverage():
+    from scholartrace.research.coverage import analyze_coverage
+
+    edges = [NS(cited_paper_id=k, citing_paper_id=i, citing_title="Neural Machine Translation: A Review")
+             for k, i in [("A", "openalex:W1"), ("B", "s2:2")]]
+    state = NS(candidate_citations=edges, representative_papers=[NS(paper_id=k, title=k) for k in "AB"],
+               documents=[NS(paper_id="openalex:W1", parse_status="parsed")])
+    result = analyze_coverage(state, NS(min_documents=1, min_documents_per_paper=1))
+    assert result["totals"]["valid_documents"] == 1
+    assert result["deficits"] == {"B": 1}

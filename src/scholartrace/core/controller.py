@@ -701,6 +701,12 @@ class Controller:
                      if g.type == GapType.FULLTEXT_UNAVAILABLE and g.status == GapStatus.EXHAUSTED}
         if only_new:
             exhausted.update(indexed_docs.values())
+            from ..research.coverage import _canonical_citers, normalize_id
+
+            aliases = _canonical_citers(state.candidate_citations)
+            occupied = {aliases.get(normalize_id(k), normalize_id(k)) for k in indexed_docs.values()}
+            exhausted.update(c.citing_paper_id for c in state.candidate_citations
+                             if aliases.get(normalize_id(c.citing_paper_id)) in occupied)
             if cap is not None:
                 # One selected PDF consumes a slot for every target it cites.
                 downloaded = set(indexed_docs.values())
