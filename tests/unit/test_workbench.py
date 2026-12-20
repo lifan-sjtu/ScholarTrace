@@ -165,3 +165,21 @@ def test_workbench_directions_are_choice_only():
     assert template.split('class="topics"')[1].split("</div>")[0].count('type="checkbox"') == 5
     assert "w_direction" not in template
     assert "focus:selectedFocus()" in template
+
+
+def test_sample_preflight_preserves_formal_targets(tmp_path):
+    job = dict(DATA, profile="autonomous", papers=4, minimum=15, cap=20, candidates=120)
+    assert configure(job, tmp_path).run.selection.feasibility.probe_per_paper == 40
+    opts = configure(dict(job, preflight="sample"), tmp_path).run.selection
+    assert opts.feasibility.probe_per_paper == 4
+    assert (opts.min_documents, opts.min_documents_per_paper, opts.fulltext_per_paper_cap) == (60, 15, 20)
+
+
+def test_probe_totals_stay_separate(tmp_path):
+    (tmp_path / "checkpoint.json").write_text(json.dumps({"state": {"stage": "representative_selection"}}))
+    (tmp_path / "probe_progress.json").write_text(json.dumps({
+        "one": {"valid_documents": 3, "probe_attempts": 4, "feasibility_status": "likely"},
+        "two": {"error": 404}}))
+    result = details(tmp_path)
+    assert result["preview"] == dict(checked=2, eligible=1, attempts=4, valid=3)
+    assert result["docs"] == 0

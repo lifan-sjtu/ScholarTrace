@@ -163,3 +163,29 @@ def test_title_alias_deduplicates_but_never_invents_coverage():
     result = analyze_coverage(state, NS(min_documents=1, min_documents_per_paper=1))
     assert result["totals"]["valid_documents"] == 1
     assert result["deficits"] == {"B": 1}
+
+
+def test_probe_stops_once_minimum_documents_reached(monkeypatch):
+    from scholartrace.research import feasibility
+
+    calls = []
+
+    def fake_probe(ctx, paper, citing_id, url, title):
+        calls.append(citing_id)
+        return True, "", {"linked_hint": True}
+
+    monkeypatch.setattr(feasibility, "_probe_one", fake_probe)
+    paper = NS(paper_id="openalex:W2", title="Topic", year=2020, doi="", authors=[],
+               incomplete_byline=False)
+    edges = [
+        {"citingPaper": {"paperId": f"sid-{i}", "title": f"Work {i}", "year": 2022,
+                         "externalIds": {"ACL": f"P22-{i:04d}"}}}
+        for i in range(20)
+    ]
+    ctx = NS(config=NS(target=None, run=NS(time_range=None)))
+    opts = NS(min_documents_per_paper=1, feasibility=NS(probe_per_paper=40, min_success_probability=0.8))
+    row = feasibility.probe_paper(ctx, paper, opts, edges)
+    assert row.feasibility_status == "feasible"
+    assert row.valid_documents >= 1
+    assert row.probe_attempts <= 4
+    assert len(calls) == row.probe_attempts

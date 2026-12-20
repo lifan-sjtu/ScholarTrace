@@ -1,5 +1,6 @@
 """Local-only research jobs and a small read model over the original artifacts."""
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -65,7 +66,13 @@ def details(folder):
     status = manifest.get("status", "unknown")
     if manifest.get("stop_reason") == "dry_run":
         status = "dry"
-    return dict(status=status, model=manifest.get("model"), created=manifest.get("created_at"),
+    preview = None
+    if state.get("stage") == "representative_selection" and not papers:
+        rows = read(folder, "probe_progress.json").values()
+        preview = dict(checked=len(rows), attempts=sum(r.get("probe_attempts", 0) for r in rows),
+                       valid=sum(r.get("valid_documents", 0) for r in rows),
+                       eligible=sum(r.get("feasibility_status") in {"feasible", "likely"} for r in rows))
+    return dict(preview=preview, status=status, model=manifest.get("model"), created=manifest.get("created_at"),
                 stage=state.get("stage"), limited=limited,
                 calls=audit.get("calls", (checkpoint.get("budget") or {}).get("llm_calls")),
                 reason=str(manifest.get("stop_reason") or "")[:500], papers=papers, steps=len(decisions),
@@ -134,6 +141,8 @@ def configure(data, root):
     keys = ("citations", "supply", "linked", "method")
     if preset != "pure_llm" and any("w_" + k in data for k in keys):
         sel["weights"] = {k: data.get("w_" + k) for k in keys}
+    if preset != "pure_llm" and data.get("preflight") == "sample":
+        sel["feasibility"]["probe_per_paper"] = 4
     sel["representative_rule"] = data.get("rule", "balanced")
     for label, field in (("steps", "max_steps"), ("searches", "max_search_calls")):
         amount = int(data.get(label, run["budget"][field]))
@@ -172,10 +181,10 @@ class Jobs:
                 raise ValueError("已有任务运行中，请等待当前任务结束")
             key = ("check-" if dry else "web-") + datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
             self.active = key
-            threading.Thread(target=self.run, args=(key, config, dry), daemon=True).start()
+            threading.Thread(target=self.run, args=(key, config, dry, data.get("reuse") == "on"), daemon=True).start()
             return key
 
-    def run(self, key, config, dry):
+    def run(self, key, config, dry, reuse=False):
         try:
             with TemporaryDirectory() as temp:
                 path = Path(temp) / "input.yaml"
@@ -184,7 +193,8 @@ class Jobs:
                        "--config", str(path), "--run-id", key]
                 if dry:
                     cmd.append("--dry-run")
-                if subprocess.run(cmd, check=False).returncode:
+                env = dict(os.environ, SCHOLARTRACE_REUSE_PDFS="1" if reuse else "0")
+                if subprocess.run(cmd, check=False, env=env).returncode:
                     self.errors[key] = "调研未完成，请检查停止原因和服务窗口。"
                 elif not dry:
                     audit = [sys.executable, "-X", "utf8", "scripts/audit_llm.py", str(self.root / key), "--autonomous"]

@@ -103,6 +103,12 @@ nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}
 <label>候选引用筛选<select name="strategy"><option value="mixed">分层召回 · 相关性、被引、年份</option><option value="cited">按被引量降序</option></select></label>
 <label>每篇最少全文<input name="minimum" type="number" min="1" max="30" value="12" required></label>
 <label>每篇最多全文<input name="cap" type="number" min="1" max="30" value="18" required></label>
+<div class="wide" id="preflightOptions">
+<label>选篇前的全文预检<select name="preflight">
+<option value="full">充分试读（默认）</option><option value="sample">轻量试读（每篇最多 4 个链接）</option></select></label>
+<small>轻量模式按样本估计可读性，可能高估全文供给。正式核查仍执行上面的数量要求。</small>
+<div class="sources"><label><input type="checkbox" name="reuse">复用本机已校验的 PDF</label></div>
+<small>只复用同一网址且文件摘要一致的公开全文，重新检索和判读。原网址上的文件可能已经更新。</small></div>
 <div class="wide"><strong id="topicTitle">研究方向</strong> <small>可多选，优先考虑符合任一所选方向的论文</small>
 <div class="topics" role="group" aria-labelledby="topicTitle">
 <label><input type="checkbox" value="机器翻译">机器翻译</label>
@@ -164,6 +170,9 @@ function preview(){
  el('topicStatus').textContent=focus?'当前关注　'+focus:'当前不限研究方向'
  const sum=sliders.reduce((a,s)=>a+Number(s.value),0)
  el('weights').hidden=fixed
+ el('preflightOptions').hidden=fixed
+ f.preflight.disabled=fixed
+ f.reuse.disabled=fixed
  for(const s of sliders){
    s.disabled=fixed
    s.previousElementSibling.textContent=sum?(100*s.value/sum).toFixed(1)+'%':'0%'
@@ -200,6 +209,10 @@ async function refresh(){
  const base='/files/'+id+'/'
  let html='<section class="panel">'
  if(active)html+='<h2>'+safe(stages[d.stage]||'准备任务')+' · 自动刷新</h2>'
+ if(d.preview&&d.status==='running'){
+ const v=d.preview
+ html+='<p>选篇预检已处理 '+Number(v.checked)+' 篇作品，暂有 '+Number(v.eligible)+' 篇可入围。已结束批次试读 '+Number(v.attempts)+' 个链接，取得 '+Number(v.valid)+' 份可读全文。正式统计从选篇后开始。</p>'
+ }
  if(d.limited?.length)html+='<p class="warn">数据源限流 · '+safe(d.limited.map(k=>({s2:'Semantic Scholar',openalex:'OpenAlex',opencitations:'OpenCitations'})[k]).join('、'))+'　部分候选可能缺失</p><br>'
  if(d.status==='dry')html+='<h2>配置与工具已加载</h2><p>本次未调用模型、检索论文或生成研究报告。</p>'
  else{

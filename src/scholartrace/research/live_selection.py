@@ -107,7 +107,7 @@ def live_pool(ctx, papers, limit, settings):
     ctx.live_edges = {}
     fs = getattr(settings, "feasibility", None)
     if fs is not None and getattr(fs, "enabled", True) and getattr(ctx, "semantic_scholar", None):
-        eligible, stats = probe_papers(ctx, papers, settings, target=limit + (10 if getattr(settings, "independent_search", False) else 4))
+        eligible, stats = probe_papers(ctx, papers, settings, target=limit + (2 if getattr(settings, "independent_search", False) else 4))
         ctx.feasibility_stats = stats
         if getattr(ctx, "store", None) is not None:
             ctx.store.write_json("live_coverage.json", stats)

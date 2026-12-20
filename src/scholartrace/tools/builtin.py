@@ -997,24 +997,24 @@ class FindOpenVersionTool(_Tool):
         ids = [str(item) for item in raw] if isinstance(raw, list) and raw else []
         if not ids and arguments.get("paper_id"):
             ids = [str(arguments["paper_id"])]
-        by_citation = {c.citation_id: c.citing_paper_id for c in state.candidate_citations}
-        ids = list(dict.fromkeys(by_citation.get(item, item) for item in ids if item))[:5]
-        if not ids:
-            return ToolResult(tool=self.spec.name, ok=False, error="需要 paper_id 或 paper_ids")
-
+        raw_ids = list(dict.fromkeys(item for item in ids if item))
         representatives = {paper.paper_id for paper in state.representative_papers}
-        wrong = next((item for item in ids if item in representatives), None)
+        # 只拒绝“直接传入代表作 ID”；cit- 短编号映射后可能指向代表作
+        # 自己（代表作之间的互引），那是合法的候选引用，不能整批拒绝。
+        wrong = next((item for item in raw_ids if item in representatives), None)
         if wrong is not None:
-            citing = sorted({cite.citing_paper_id for cite in state.candidate_citations})
-            example = citing[0] if citing else "openalex:W..."
             return ToolResult(
                 tool=self.spec.name,
                 ok=False,
                 error=(
-                    "find_open_version 的 paper_id 必须是候选引用里的 citing_paper_id"
-                    f"（例如 {example}），不是代表作本身"
+                    "find_open_version 的 paper_ids 请传候选引用短编号（如 cit-0001），"
+                    "不要直接传代表作 ID"
                 ),
             )
+        by_citation = {c.citation_id: c.citing_paper_id for c in state.candidate_citations}
+        ids = list(dict.fromkeys(by_citation.get(item, item) for item in raw_ids))[:5]
+        if not ids:
+            return ToolResult(tool=self.spec.name, ok=False, error="需要 paper_id 或 paper_ids")
 
         if getattr(getattr(getattr(ctx, "config", None), "agent", None), "strict_llm", False):
             selection = ctx.config.run.selection

@@ -482,3 +482,25 @@ def test_flattened_numbered_references_and_parameter_intervals():
     for text in ("Batch size [8–128] 8", "MAX_SEQ_LENGTH [1–1000] 384", "Epochs [1–30] 5"):
         assert not _quote_targets_paper(text, title, "Zhang", 2020, "11.")
     assert _quote_targets_paper("Earlier work [8–12] uses attention.", title, "Zhang", 2020, "11.")
+
+
+def test_short_id_may_point_to_representative_citing_paper():
+    from scholartrace.core.state import ResearchState
+    from scholartrace.schemas import Citation, Paper
+    from scholartrace.tools.builtin import FindOpenVersionTool
+
+    cfg = load_config("configs/pure_llm.yaml")
+    ctx = SimpleNamespace(config=cfg, works={"s2:hash": {}}, semantic_scholar=None)
+    cfg.run.sources = ["openalex"]
+    state = ResearchState(
+        run_id="test",
+        representative_papers=[Paper(paper_id="s2:hash", title="Representative paper")],
+        candidate_citations=[
+            Citation(citation_id="cit-0001", cited_paper_id="p", citing_paper_id="s2:hash", source="semantic_scholar")
+        ],
+    )
+    tool = FindOpenVersionTool(ctx)
+    result = tool.run({"paper_ids": ["cit-0001"]}, state)
+    assert result.ok, result.error
+    rejected = tool.run({"paper_ids": ["s2:hash"]}, state)
+    assert not rejected.ok and "不要直接传代表作" in rejected.error

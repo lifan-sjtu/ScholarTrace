@@ -155,24 +155,37 @@ def probe_paper(ctx, paper, settings, edges: list[dict] | None = None) -> PaperF
                     chosen.append(entry)
             if len(chosen) == limit:
                 break
-        with ThreadPoolExecutor(max_workers=min(6, limit)) as pool:
-            futures = [
-                pool.submit(_probe_one, ctx, paper, _citing_id({"citingPaper": row}), url,
-                            str(row.get("title") or ""))
-                for row, url in chosen
-            ]
-            for future, (row, _url) in zip(futures, chosen, strict=True):
-                attempts += 1
-                ok, error, info = future.result()
-                authors = row.get("authors") or []
-                ids = {a.get("authorId") for a in authors if a.get("authorId")}
-                samples.append(dict(id=row.get("paperId"), valid=ok,
-                                    citing_ids_complete=bool(authors and len(ids) == len(authors)),
-                                    **(info if isinstance(info, dict) else {})))
-                if ok:
-                    valid += 1
-                elif error:
-                    errors.append(error)
+        # 小批量下载，达到最低覆盖数就停止，避免预探测一次性抓取全部链接。
+        stop = False
+        index = 0
+        with ThreadPoolExecutor(max_workers=min(4, limit)) as pool:
+            while index < len(chosen):
+                want = required - valid if required > 0 else limit
+                batch_size = max(1, min(4, want, limit))
+                batch = chosen[index:index + batch_size]
+                index += len(batch)
+                futures = [
+                    pool.submit(_probe_one, ctx, paper, _citing_id({"citingPaper": row}), url,
+                                str(row.get("title") or ""))
+                    for row, url in batch
+                ]
+                for future, (row, _url) in zip(futures, batch, strict=True):
+                    attempts += 1
+                    ok, error, info = future.result()
+                    authors = row.get("authors") or []
+                    ids = {a.get("authorId") for a in authors if a.get("authorId")}
+                    samples.append(dict(id=row.get("paperId"), valid=ok,
+                                        citing_ids_complete=bool(authors and len(ids) == len(authors)),
+                                        **(info if isinstance(info, dict) else {})))
+                    if ok:
+                        valid += 1
+                    elif error:
+                        errors.append(error)
+                    if required > 0 and valid >= required:
+                        stop = True
+                        break
+                if stop:
+                    break
     estimated = round((valid + 1) / (attempts + 2), 4) if attempts else None
     if required >= 15 and fs_settings.probe_per_paper >= required and valid < required:
         status = "insufficient"
