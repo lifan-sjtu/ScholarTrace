@@ -164,3 +164,12 @@ def test_multi_direction_request(tmp_path):
 
     llm = SimpleNamespace(complete_json=complete_json)
     assert direction_scores(llm, cfg.target.research_direction, [["p", "Semantic Parsing"]]) == {"p": 93}
+
+
+def test_workbench_directions_are_choice_only():
+    from pathlib import Path
+
+    template = Path("src/scholartrace/reporting/templates/workbench.html.j2").read_text(encoding="utf8")
+    assert 'name="focus"' not in template
+    assert template.split('class="topics"')[1].split("</div>")[0].count('type="checkbox"') == 5
+    assert "focus:selectedFocus()" in template
