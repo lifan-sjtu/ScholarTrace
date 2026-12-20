@@ -36,37 +36,111 @@ summary{padding:6px 0 10px}form .tools{margin:16px 0 10px}#error,.warn{color:#9a
 #reason{overflow-wrap:anywhere}#reason details{margin-top:12px}.empty{padding:36px 4px;color:#536980}
 @media(max-width:850px){main{grid-template-columns:1fr}.brand span{display:none}form,.panel{padding:17px}main{padding:16px 0;gap:18px}}
 @media(max-width:520px){.stats{grid-template-columns:1fr 1fr}.track{grid-template-columns:1fr 12px 1fr 12px 1fr 12px 1fr}.track em{display:block;margin:2px 0}.brand{font-size:20px}h1{font-size:19px}}
+
+[hidden]{display:none!important}body{background:#edf3f6;color:#112e43}nav,main{width:min(1140px,93%)}nav{height:64px}
+main{display:block;padding:26px 0 60px}form{padding:0;background:none;box-shadow:none;border:0}
+#tabs{display:flex;gap:24px}#tabs button{padding:8px 0;border:none;border-radius:0;color:#bfd0e1;background:none}
+#tabs button[aria-pressed=true]{color:white;box-shadow:0 2px #79dfca}
+.intro{margin:0 0 21px}.intro h1{font:600 30px/1.5 "Microsoft YaHei",sans-serif;letter-spacing:.04em}
+.intro p{color:#536980}.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.sheet{background:white;border:1px solid #d4e0e7;border-radius:16px;padding:0 26px}
+.sheet fieldset{margin:0;padding:22px 0 25px}.sheet fieldset+fieldset{border-top:1px solid #dbe6ed}
+.sheet legend{float:left;width:100%;display:flex;align-items:center;gap:10px;font-size:17px;margin-bottom:15px}
+.sheet legend+*{clear:both}.sheet legend b{color:#007765;font:600 15px Consolas}.sheet legend small{margin-left:auto;font-weight:400}
+.grid{gap:14px 18px}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.wide{grid-column:1/-1}
+.sheet label{color:#304c61}input,select,textarea{padding:10px 12px;border:1px solid #c8d8e2;border-radius:7px;background:#fbfdff}
+textarea{font:inherit;display:block;width:100%;resize:vertical;margin-top:5px}.sheet small{display:block;margin-top:6px}
+#auto,#sample{margin-top:12px;background:#edf8f6;border-radius:9px;padding:13px 16px;color:#075a51}
+#custom label{margin:0}.sources{display:flex;gap:8px 16px;flex-wrap:wrap;margin-top:8px}.sources input{width:auto;accent-color:#007765}
+.sources label{display:flex;gap:6px;align-items:baseline}.summary{position:sticky;top:16px;background:white;border-radius:16px;overflow:hidden;border:1px solid #d4e0e7}
+.blueprint{background:#12344c;color:white;padding:19px 22px;position:relative}.blueprint svg{display:block;width:100%;height:86px}
+.blueprint small{color:#9ee2d6;letter-spacing:.08em}.blueprint strong{display:block;font:600 21px/1.5 "Microsoft YaHei";overflow-wrap:anywhere}
+.summary section{padding:18px 21px}.summary p{font-size:13px;color:#50677c;margin:6px 0 14px}
+dl{margin:0 0 18px}dl div{display:flex;justify-content:space-between;gap:15px;border-bottom:1px solid #e5edf2;padding:9px 0}
+dd{margin:0;font:600 16px Consolas,"Microsoft YaHei";color:#00695a}.summary .tools{margin-top:16px}
+#records{max-width:930px;margin:auto}#error{font-size:13px}#planHint{color:#9a4408}
+@media(max-width:890px){.layout{grid-template-columns:1fr}.summary{position:static}.brand span{display:none}}
+@media(max-width:600px){.sheet{padding:0 16px}.three{grid-template-columns:1fr 1fr}.grid{gap:12px}.intro h1{font-size:24px}
+nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}.brand{font-size:20px}.intro p{font-size:13px}}
 </style></head><body>
-<header><nav><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M7 8H18L29 18L18 28H7M7 8V28" fill="none" stroke="#79dfca" stroke-width="2"/><g fill="#fff"><circle cx="7" cy="8" r="4"/><circle cx="7" cy="28" r="4"/><circle cx="29" cy="18" r="4"/></g></svg>ScholarTrace <span>引用调研工作台</span></div><a href="/guide" target="_blank">操作指南 ↗</a></nav></header>
-<main><aside><form id="job">
-<div class="row"><h2>新建调研</h2><small>纯 LLM Agent</small></div>
-<fieldset><legend>研究对象</legend>
+<header><nav><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M7 8H18L29 18L18 28H7M7 8V28" fill="none" stroke="#79dfca" stroke-width="2"/><g fill="#fff"><circle cx="7" cy="8" r="4"/><circle cx="7" cy="28" r="4"/><circle cx="29" cy="18" r="4"/></g></svg>ScholarTrace <span>引用调研工作台</span></div><div id="tabs"><button type="button" id="newTab" aria-pressed="true">新建调研</button><button type="button" id="historyTab" aria-pressed="false">调研记录</button></div><a href="/guide" target="_blank">操作指南 ↗</a></nav></header>
+<main><aside id="editor"><div class="intro"><h1>新建学者引用调研</h1><p>从学者的代表作出发，追踪后续论文中的评价、采用与扩展。</p></div><form id="job"><div class="layout"><div class="sheet">
+
+<fieldset><legend><b>01</b> 目标学者 <small>必填</small></legend>
 <select name="profile" aria-label="研究对象"><option value="autonomous">自主选篇 · 王瑞</option><option value="course">课程样例 · 王瑞</option><option value="custom">自定义学者</option></select>
-<div id="auto">上海交通大学 · Rui Wang<br><small>实时选篇、跨段复核与实验表格补查</small></div>
+<div id="auto">王瑞　Rui Wang · 上海交通大学<br><small>OpenAlex A5100431149　·　逐篇核对 NICT 与交大任职年份</small></div>
 <div id="sample">上海交通大学 · Rui Wang<br><small>R-GAT 与 SG-Net · 在线核验署名</small></div>
-<div id="custom" hidden><label>学者姓名（推荐英文）<input name="name" maxlength="100"></label><label>所属机构<input name="institution" maxlength="100"></label><label>OpenAlex 作者 ID<input name="aid" pattern="A[0-9]{1,18}" placeholder="A…"></label><small>机构和 ID 至少填写一项，自动筛选代表作。</small></div></fieldset>
-<fieldset><legend>调查范围</legend><div class="grid">
+<div id="custom" hidden><div class="grid" style="margin-top:14px">
+<label>学者姓名 *<input name="name" maxlength="100" placeholder="中文或英文姓名"></label>
+<label>英文署名<input name="english" maxlength="100" placeholder="论文中的英文姓名"></label>
+<label>所属机构<input name="institution" maxlength="100" placeholder="大学或研究机构"></label>
+<label>OpenAlex 作者 ID<input name="aid" pattern="A[0-9]{1,18}" placeholder="A…"></label>
+<label>ORCID<input name="orcid" maxlength="45" placeholder="0000-0000-0000-000X"></label>
+<label>个人或学术主页<input name="homepage" type="url" maxlength="350" placeholder="https://"></label></div>
+<small>除姓名外，至少填写一项机构、作者 ID、ORCID 或主页作为消歧线索。</small></div></fieldset>
+<fieldset><legend><b>02</b> 调查范围与筛选 <small>必填</small></legend><div class="grid">
+<div class="wide">文献来源<div class="sources">
+<label><input type="checkbox" checked disabled>OpenAlex</label><label><input type="checkbox" checked disabled>Semantic Scholar</label>
+<label><input type="checkbox" name="source" value="opencitations" checked>OpenCitations</label><label><input type="checkbox" name="source" value="arxiv" checked>arXiv 补查</label></div>
+<small>前两项用于作者核验和引文预检。关闭 arXiv 补查后，其他来源仍可能提供预印本链接。</small></div>
 <label>起始年份<input name="start" type="number" min="1800" max="2100" value="2015" required></label>
 <label>结束年份<input name="end" type="number" min="1800" max="2100" value="2026" required></label>
+<label>代表作筛选规则<select name="rule"><option value="balanced">综合贡献与可核查性</option><option value="method">方法与资源复用优先</option><option value="breadth">技术方向多样性优先</option></select></label>
+<label>候选引用筛选<select name="strategy"><option value="mixed">分层召回 · 相关性、被引、年份</option><option value="cited">按被引量降序</option></select></label>
 <label>代表作数<input name="papers" type="number" min="1" max="9" value="2" required disabled></label>
 <label>每篇候选上限<input name="candidates" type="number" min="1" max="500" value="120" required></label>
 <label>每篇最少全文<input name="minimum" type="number" min="1" max="30" value="12" required></label>
 <label>每篇最多全文<input name="cap" type="number" min="1" max="30" value="18" required></label>
 </div></fieldset>
-<details><summary>调用预算与数据源</summary><label>模型调用上限<input name="calls" type="number" min="10" max="3000" value="600" required></label><small>OpenAlex、Semantic Scholar、OpenCitations 与 arXiv。分层选择候选。</small></details>
-<div class="tools"><button value="dry">配置试跑</button><button value="live" class="primary">开始调研</button></div>
+<fieldset><legend><b>03</b> 调用预算 <small>必填</small></legend><div class="grid three">
+<label>模型调用上限<input name="calls" type="number" min="10" max="3000" required></label>
+<label>检索工具调用上限<input name="searches" type="number" min="1" max="5000" value="3000" required></label>
+<label>Agent 步数上限<input name="steps" type="number" min="1" max="5000" value="1000" required></label>
+</div><small>每次检索工具调用可包含多个网络请求。试跑不消耗模型额度。</small></fieldset>
+<fieldset><legend><b>04</b> 关注方向或重点问题 <small>选填</small></legend>
+<label>调研重点<textarea name="focus" rows="3" maxlength="300" placeholder="例如，优先调查机器翻译方法在其他语言或任务中的采用与扩展。"></textarea></label>
+<small>无需提供关注引用者名单。系统会从后续论文署名中寻找重要引用者，核对奖项、院士或 Fellow 等线索。资料不足时保留待核状态。</small></fieldset></div>
+<div class="summary"><div class="blueprint"><small>调查方案　/　实时预览</small><strong id="who"></strong>
+<svg viewBox="0 0 280 86" aria-label="从学者到代表作再到引用论文的示意图" role="img" id="map"></svg>
+<div class="row"><span>学者</span><span>代表作</span><span>后续论文</span></div></div>
+<section><dl aria-live="polite"><div><dt>调查年份</dt><dd id="years"></dd></div><div><dt>代表作</dt><dd id="size"></dd></div><div><dt>候选关系上限</dt><dd id="edges"></dd></div><div><dt>全文核查目标</dt><dd id="reads"></dd></div></dl>
+<strong>知名引用者主动核查</strong><p>关注诺贝尔奖、图灵奖获得者、院士、Fellow、领域学者及核心团队与机构。共同署名只说明参与，个人评价需另有原文支持。</p>
+<strong>交付内容</strong><p>中文 HTML 逐篇调研报告、CSV 证据表、JSON 过程记录与覆盖统计。可按证据编号回查页码和原文。</p>
+<div id="planHint" role="status"></div><div class="tools"><button value="dry">配置试跑</button><button value="live" class="primary">开始调研</button></div>
 <small>试跑不联网。正式运行将调用模型及公开数据源，不复用历史结果。</small>
-<div id="error" role="alert"></div></form></aside>
-<article><div class="row"><h1>调研记录</h1><select id="runs" aria-label="选择调研记录"><!--RUNS--></select></div>
+<div id="error" role="alert"></div></section></div></div></form></aside>
+<article id="records" hidden><div class="row"><h1>调研记录</h1><select id="runs" aria-label="选择调研记录"><!--RUNS--></select></div>
 <div id="state" aria-live="polite"></div><div id="result"></div></article></main>
 <script>
 const el=id=>document.getElementById(id), f=el('job'), runs=el('runs')
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
-const states={completed:'已完成',running:'运行中',failed:'未完成',dry:'配置试跑通过',unknown:'暂无状态'}
+const states={partial_completed:'部分完成',completed:'已完成',running:'运行中',failed:'未完成',dry:'配置试跑通过',unknown:'暂无状态'}
 const stages={author_disambiguation:'确认学者身份',representative_selection:'筛选代表作',citation_discovery:'召回引用论文',fulltext_acquisition:'下载开放全文',citation_analysis:'核查引文与作者',scholar_verification:'核验作者身份',synthesis:'汇总证据',reporting:'生成报告'}
-const files={'research_report.html':'原始报告','reviewed_report.html':'复核报告','evidence.csv':'证据 CSV','llm_audit.json':'审计 JSON','decision_log.jsonl':'决策日志','reflection.jsonl':'复核记录','selection_decision.json':'选篇理由','identity_trace.jsonl':'身份线索','publication_discovery.json':'作品来源'}
-f.profile.onchange=()=>{const course=f.profile.value==='course';el('sample').hidden=!course;const custom=f.profile.value==='custom';el('custom').hidden=!custom;el('auto').hidden=course||custom;f.papers.disabled=course;f.papers.value=course?2:custom?4:9;f.minimum.value=course?12:custom?3:15;f.cap.value=course?18:custom?8:20;f.calls.max=course||custom?1000:3000;f.calls.value=course||custom?600:2600;for(const k of ['name','aid','institution'])f.elements[k].disabled=!custom}
-f.profile.onchange()
+const files={'coverage.json':'覆盖统计','evidence.json':'证据 JSON','team_audit.json':'署名核查','scholar_verification.json':'身份核验','research_report.html':'原始报告','reviewed_report.html':'复核报告','evidence.csv':'证据 CSV','llm_audit.json':'审计 JSON','decision_log.jsonl':'决策日志','reflection.jsonl':'复核记录','selection_decision.json':'选篇理由','identity_trace.jsonl':'身份线索','publication_discovery.json':'作品来源'}
+f.profile.onchange=()=>{const course=f.profile.value==='course';el('sample').hidden=!course;const custom=f.profile.value==='custom';el('custom').hidden=!custom;el('auto').hidden=course||custom;f.papers.disabled=course;f.papers.value=course?2:custom?4:9;f.minimum.value=course?12:custom?3:15;f.cap.value=course?18:custom?8:20;f.calls.max=course||custom?1000:3000;f.calls.value=course||custom?600:2600;f.steps.value=course?220:custom?480:1000;f.searches.value=course?700:custom?1600:3000;for(const k of ['name','english','aid','institution','homepage','orcid'])f.elements[k].disabled=!custom;f.elements.namedItem('name').required=custom;f.rule.disabled=course;preview()}
+function tab(history){
+ el('editor').hidden=history;el('records').hidden=!history
+ el('newTab').setAttribute('aria-pressed',String(!history));el('historyTab').setAttribute('aria-pressed',String(history))
+ if(history)refresh()
+}
+el('newTab').onclick=()=>tab(false);el('historyTab').onclick=()=>tab(true)
+function preview(){
+ const n=Number(f.papers.value),low=Number(f.minimum.value),cap=Number(f.cap.value)
+ el('who').textContent=f.profile.value==='custom'?(f.elements.namedItem('name').value||'待填写姓名'):'王瑞 · Rui Wang'
+ el('years').textContent=f.start.value+' – '+f.end.value;el('size').textContent=n+' 篇'
+ el('edges').textContent=(n*Number(f.candidates.value)).toLocaleString()+' 条'
+ el('reads').textContent=n*low+' – '+n*cap+' 篇次'
+ el('planHint').textContent=+f.start.value>+f.end.value?'请检查年份顺序':low>cap||cap>+f.candidates.value?'最少全文 ≤ 最多全文 ≤ 候选上限':n*low>200?'全局最低全文不能超过 200 篇':+f.calls.value<n*low*3?'当前调用预算偏低，可能无法完成全文核查。':''
+ const count=Math.min(9,Math.max(1,n));let map=''
+ for(let i=0;i<count;i++){
+ const y= count===1?43:7+i*72/(count-1)
+ map+='<path d="M15 43 C80 43 70 '+y+' 137 '+y+'" stroke="#518699" fill="none"/>'
+ for(const offset of [-2,2])map+='<path d="M137 '+y+' Q200 '+y+' 266 '+(y+offset)+'" stroke="#438a90" fill="none"/><circle cx="266" cy="'+(y+offset)+'" r="1.5" fill="#a1eddd"/>'
+ map+='<circle cx="137" cy="'+y+'" r="3" fill="#71e0c7"/>'
+ }
+ el('map').innerHTML=map+'<circle cx="15" cy="43" r="8" fill="#fff"/><circle cx="15" cy="43" r="4" fill="#007765"/>'
+}
+f.oninput=preview;f.profile.onchange()
 let timer
 async function refresh(){
  clearTimeout(timer)
@@ -101,18 +175,19 @@ async function refresh(){
 runs.onchange=()=>{el('result').textContent='';refresh()}
 f.onsubmit=async e=>{
  e.preventDefault()
- const mode=e.submitter.value
+ const mode=e.submitter?.value||"dry"
  if(mode==='live'&&!confirm('将创建全新调研并消耗模型额度，最多调用 '+f.calls.value+' 次。确认启动？'))return
  el('error').textContent=''
- const data={...Object.fromEntries(new FormData(f)),papers:f.papers.value,mode}
+ const fields=new FormData(f)
+ const data={...Object.fromEntries(fields),sources:['openalex','semantic_scholar',...fields.getAll('source')],papers:f.papers.value,mode}
  f.querySelectorAll('button').forEach(b=>b.disabled=true)
  try{
  const r=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),d=await r.json()
  if(!r.ok)throw Error(d.error)
- runs.prepend(new Option(d.run_id,d.run_id));runs.value=d.run_id;refresh();runs.scrollIntoView({block:'nearest'})
+ runs.prepend(new Option(d.run_id,d.run_id));runs.value=d.run_id;tab(true);runs.scrollIntoView({block:'nearest'})
  }catch(e){el('error').textContent=e.message}
  finally{f.querySelectorAll('button').forEach(b=>b.disabled=false)}
 }
-if(!runs.value.startsWith('web-')){const prev=Array.from(runs.options).find(o=>!o.value.startsWith('check-'));if(prev)runs.value=prev.value}
+if(!runs.value.startsWith('web-')&&!runs.value.startsWith('depth-')){const prev=Array.from(runs.options).find(o=>!o.value.startsWith('check-'));if(prev)runs.value=prev.value}
 refresh()
 </script></body></html>

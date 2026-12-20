@@ -229,6 +229,12 @@ def choose(ctx, papers, limit):
             k: v for k, v in (stats.get(i) or {}).get("quality", {}).items() if k != "samples"
         }} for i in pool},
     }
+    rule = getattr(settings, "representative_rule", "balanced")
+    system += {"balanced": "兼顾原创贡献、可核查性与方向多样性。",
+               "method": "在可核查作品中优先可复用方法、资源和明确实验语境。",
+               "breadth": "在可核查作品中优先覆盖不同技术路线和时间阶段。"}[rule]
+    request["focus"] = getattr(getattr(getattr(ctx, "config", None), "target", None), "research_direction", None)
+    system += "focus 是研究方向或重点问题，仅用于排序，不改变证据标准。"
     decision = ctx.llm.complete_json(system=system, user=json.dumps(request, ensure_ascii=False))
     if independent:
         methods = {i for i in pool if stats.get(i, {}).get("quality", {}).get("method_hint")}

@@ -14,7 +14,7 @@ import yaml
 from ..config import Config, load_config
 from ..llm.client import LLMConfigError, from_env
 
-FILES = {"research_report.html", "reviewed_report.html", "evidence.csv", "llm_audit.json", "decision_log.jsonl",
+FILES = {"coverage.json", "evidence.json", "scholar_verification.json", "team_audit.json", "research_report.html", "reviewed_report.html", "evidence.csv", "llm_audit.json", "decision_log.jsonl",
          "reflection.jsonl", "identity_trace.jsonl", "selection_decision.json", "publication_discovery.json"}
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}")
 
@@ -88,11 +88,25 @@ def configure(data, root):
     run["output_root"] = str(root.resolve())
     if data.get("profile") == "custom":
         name, institution, aid = (str(data.get(k, "")).strip() for k in ("name", "institution", "aid"))
-        if not name or not (institution or aid) or max(map(len, (name, institution))) > 100:
-            raise ValueError("请填写姓名，并提供机构或 OpenAlex ID")
+        homepage = str(data.get("homepage", "")).strip()
+        orcid = str(data.get("orcid", "")).strip().removeprefix("https://orcid.org/").upper()
+        english = str(data.get("english", "")).strip()
+        if not name or not (institution or aid or homepage or orcid) or max(map(len, (name, institution, english))) > 100:
+            raise ValueError("请填姓名，并提供机构、ORCID、个人主页或 OpenAlex ID 中的至少一项")
+        if homepage and (len(homepage) > 350 or not re.fullmatch(r"https?://[^\s/?#]+(?:[/?#]\S*)?", homepage)):
+            raise ValueError("请使用完整的 http 或 https 主页链接")
+        if orcid:
+            if not re.fullmatch(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]", orcid):
+                raise ValueError("请检查 ORCID 格式")
+            total = 0
+            for digit in orcid.replace("-", "")[:-1]:
+                total = 2 * (total + int(digit))
+            if "0123456789X"[(12 - total % 11) % 11] != orcid[-1]:
+                raise ValueError("ORCID 校验位不正确")
         if aid and not re.fullmatch(r"A\d{1,18}", aid):
             raise ValueError("OpenAlex ID 应以 A 开头，后接数字")
-        cfg["target"] = dict(name=name, english_name=name, openalex_id=aid or None,
+        cfg["target"] = dict(name=name, english_name=english or name, openalex_id=aid or None,
+                             homepage=homepage or None, orcid=orcid or None,
                              affiliations=[institution] if institution else [])
         sel["target_work_ids"] = []
     elif data.get("profile") not in ("course", "autonomous"):
@@ -103,6 +117,24 @@ def configure(data, root):
         raise ValueError("课程样例固定两篇 2020 年代表作，年份范围须包含 2020")
     if n * low > 200 or not 1 <= low <= cap <= min(30, candidates) or not 10 <= calls <= (3000 if data["profile"] == "autonomous" else 1000):
         raise ValueError("请检查全文数、候选数和调用预算")
+    if not 1800 <= start <= end <= 2100:
+        raise ValueError("起始年份不能晚于结束年份")
+    sources = data.get("sources", run["sources"])
+    if not isinstance(sources, list) or not {"openalex", "semantic_scholar"} <= set(sources) <= {
+            "openalex", "semantic_scholar", "opencitations", "arxiv"}:
+        raise ValueError("自主调研需要 OpenAlex 与 Semantic Scholar")
+    run["sources"] = list(dict.fromkeys(sources))
+    focus = str(data.get("focus", "")).strip()
+    if len(focus) > 300:
+        raise ValueError("关注方向请控制在 300 字以内")
+    cfg["target"]["research_direction"] = focus or None
+    sel["candidate_strategy"] = data.get("strategy", sel["candidate_strategy"])
+    sel["representative_rule"] = data.get("rule", "balanced")
+    for label, field in (("steps", "max_steps"), ("searches", "max_search_calls")):
+        amount = int(data.get(label, run["budget"][field]))
+        if not 1 <= amount <= 5000:
+            raise ValueError("步骤与检索预算须在 1–5000 之间")
+        run["budget"][field] = amount
     run["time_range"] = dict(start_year=start, end_year=end)
     run["budget"]["max_llm_calls"] = calls
     sel.update(representative_papers=n, candidates_per_paper=candidates, min_documents=n*low,

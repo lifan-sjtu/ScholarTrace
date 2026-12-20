@@ -91,3 +91,22 @@ def test_rejected_download_prompt_repeats_hard_budget():
     text = build_decision_user_prompt(ctx, [{"name": "find_open_version"}])
     assert '下载硬上限' in text and '"p1": 3' in text
     assert text.endswith("最多再下载 3 篇")
+
+
+def test_visual_scope_and_identity_fields(tmp_path):
+    job = dict(DATA, profile="custom", name="李明", english="Ming Li",
+               homepage="https://university.example/mli", orcid="0000-0001-8007-2503",
+               strategy="cited", rule="method", searches=234, steps=145,
+               focus="实验方法复用", sources=["openalex", "semantic_scholar"])
+    cfg = configure(job, tmp_path)
+    assert cfg.target.orcid == job["orcid"] and cfg.target.english_name == job["english"]
+    assert cfg.target.homepage == job["homepage"] and cfg.target.research_direction == job["focus"]
+    assert not cfg.target.notable_citers and not cfg.target.career
+    assert cfg.run.selection.candidate_strategy == "cited"
+    assert cfg.run.selection.representative_rule == "method"
+    assert cfg.run.sources == job["sources"]
+    assert (cfg.run.budget.max_steps, cfg.run.budget.max_search_calls) == (145, 234)
+    for bad in (dict(orcid="0000-0001-8007-2504"), dict(homepage="file:///bad"), dict(sources=[]),
+                dict(steps=-1), dict(focus="x"*301), dict(rule="untrusted"), dict(start=2027)):
+        with pytest.raises(ValueError):
+            configure({**job, **bad}, tmp_path)

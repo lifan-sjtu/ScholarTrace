@@ -110,6 +110,7 @@ def _write_outputs(
     state: ResearchState,
     manifest: RunManifest,
     selection=None,
+    config=None,
 ) -> None:
     """把控制器状态完整落盘，并生成报告；供 agent 运行与 resume 共用。"""
 
@@ -190,6 +191,22 @@ def _write_outputs(
             "分类模式": (manifest.classification or {}).get("mode", "未记录"),
             "模型": manifest.model or "未记录",
         }
+    if scope and config is not None:
+        scope.update({
+            "调查年份": f"{config.run.time_range.start_year}–{config.run.time_range.end_year}",
+            "文献来源": "、".join(config.run.sources),
+            "关注问题": config.target.research_direction or "综合调查",
+            "调用上限": f"模型 {config.run.budget.max_llm_calls}，检索工具 {config.run.budget.max_search_calls}",
+            "筛选偏好": {"balanced": "综合贡献与可核查性", "method": "方法和资源复用", "breadth": "方向多样性"}[
+                selection.representative_rule],
+        })
+        if store.exists("selection_decision.json"):
+            decision = store.read_json("selection_decision.json").get("decision", {})
+            scope["模型选篇说明"] = decision.get("reason", "")
+            for paper in state.representative_papers:
+                detail = (decision.get("reasons") or {}).get(paper.paper_id)
+                if detail:
+                    scope[paper.title] = detail
     html = render_report(
         state,
         scope=scope,
@@ -274,7 +291,7 @@ def _finish_research(store, state, manifest, controller):
         if manifest.status != "completed":
             state.stop_reason = f"insufficient_coverage: {missing}; {stop}" if missing else stop
     manifest.stop_reason = getattr(state, "stop_reason", None)
-    _write_outputs(store, state, manifest, getattr(config.run, "selection", None))
+    _write_outputs(store, state, manifest, getattr(config.run, "selection", None), config)
 
 
 def run_research(args: argparse.Namespace) -> int:
@@ -409,7 +426,7 @@ def resume_run(args: argparse.Namespace) -> int:
     if manifest_obj.status == "completed":
         context = build_context(config, store=store)
         try:
-            _write_outputs(store, state, manifest_obj, config.run.selection)
+            _write_outputs(store, state, manifest_obj, config.run.selection, config)
         finally:
             context.close()
         print(f"[ScholarTrace] 运行 {args.run_id} 已完成（{manifest_obj.stop_reason or state.stop_reason or 'ok'}），已重新落盘报告")
