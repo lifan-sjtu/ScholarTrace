@@ -62,6 +62,8 @@ dd{margin:0;font:600 16px Consolas,"Microsoft YaHei";color:#00695a}.summary .too
 @media(max-width:890px){.layout{grid-template-columns:1fr}.summary{position:static}.brand span{display:none}}
 @media(max-width:600px){.sheet{padding:0 16px}.three{grid-template-columns:1fr 1fr}.grid{gap:12px}.intro h1{font-size:24px}
 nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}.brand{font-size:20px}.intro p{font-size:13px}}
+.weights{padding:16px;background:#f1f7f6;border-radius:10px}.weights output{float:right;color:#006e62;font-weight:700}
+.weights input{padding:0;accent-color:#007765;cursor:pointer}.weights strong{color:#174f52}.weights .grid{margin:12px 0}
 </style></head><body>
 <header><nav><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M7 8H18L29 18L18 28H7M7 8V28" fill="none" stroke="#79dfca" stroke-width="2"/><g fill="#fff"><circle cx="7" cy="8" r="4"/><circle cx="7" cy="28" r="4"/><circle cx="29" cy="18" r="4"/></g></svg>ScholarTrace <span>引用调研工作台</span></div><div id="tabs"><button type="button" id="newTab" aria-pressed="true">新建调研</button><button type="button" id="historyTab" aria-pressed="false">调研记录</button></div><a href="/guide" target="_blank">操作指南 ↗</a></nav></header>
 <main><aside id="editor"><div class="intro"><h1>新建学者引用调研</h1><p>从学者的代表作出发，追踪后续论文中的评价、采用与扩展。</p></div><form id="job"><div class="layout"><div class="sheet">
@@ -79,6 +81,8 @@ nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}
 <label>个人或学术主页<input name="homepage" type="url" maxlength="350" placeholder="https://"></label></div>
 <small>除姓名外，至少填写一项机构、作者 ID、ORCID 或主页作为消歧线索。</small></div></fieldset>
 <fieldset><legend><b>02</b> 调查范围与筛选 <small>必填</small></legend><div class="grid">
+<label>选择代表作篇数（1–20）<input name="papers" type="number" min="1" max="20" value="2" required disabled></label>
+<label>每篇候选上限<input name="candidates" type="number" min="1" max="500" value="120" required></label>
 <div class="wide">文献来源<div class="sources">
 <label><input type="checkbox" checked disabled>OpenAlex</label><label><input type="checkbox" checked disabled>Semantic Scholar</label>
 <label><input type="checkbox" name="source" value="opencitations" checked>OpenCitations</label><label><input type="checkbox" name="source" value="arxiv" checked>arXiv 补查</label></div>
@@ -87,10 +91,16 @@ nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}
 <label>结束年份<input name="end" type="number" min="1800" max="2100" value="2026" required></label>
 <label>代表作筛选规则<select name="rule"><option value="balanced">综合贡献与可核查性</option><option value="method">方法与资源复用优先</option><option value="breadth">技术方向多样性优先</option></select></label>
 <label>候选引用筛选<select name="strategy"><option value="mixed">分层召回 · 相关性、被引、年份</option><option value="cited">按被引量降序</option></select></label>
-<label>代表作数<input name="papers" type="number" min="1" max="9" value="2" required disabled></label>
-<label>每篇候选上限<input name="candidates" type="number" min="1" max="500" value="120" required></label>
 <label>每篇最少全文<input name="minimum" type="number" min="1" max="30" value="12" required></label>
 <label>每篇最多全文<input name="cap" type="number" min="1" max="30" value="18" required></label>
+<div class="wide weights" id="weights"><strong>代表作排序权重</strong>
+<div class="grid">
+<label>被引量（对数）<output></output><input type="range" name="w_citations" value="25" min="0" max="100"></label>
+<label>有效全文数<output></output><input type="range" name="w_supply" value="25" min="0" max="100"></label>
+<label>正文定位线索<output></output><input type="range" name="w_linked" value="20" min="0" max="100"></label>
+<label>方法采用线索<output></output><input type="range" name="w_method" value="30" min="0" max="100"></label>
+</div><button type="button" id="resetWeights">恢复默认</button>
+<small>按比例自动归一化，模型结合得分和方向偏好选篇。身份与全文门槛始终生效。入围数刚好等于所选篇数时，只影响排序。</small></div>
 </div></fieldset>
 <fieldset><legend><b>03</b> 调用预算 <small>必填</small></legend><div class="grid three">
 <label>模型调用上限<input name="calls" type="number" min="10" max="3000" required></label>
@@ -124,14 +134,23 @@ function tab(history){
  if(history)refresh()
 }
 el('newTab').onclick=()=>tab(false);el('historyTab').onclick=()=>tab(true)
+const sliders=[...document.querySelectorAll('#weights input')]
+el('resetWeights').onclick=()=>{for(const s of sliders)s.value=s.defaultValue;preview()}
 function preview(){
+ const fixed=f.profile.value==='course',sum=sliders.reduce((a,s)=>a+Number(s.value),0)
+ el('weights').hidden=fixed
+ for(const s of sliders){
+   s.disabled=fixed
+   s.previousElementSibling.textContent=sum?(100*s.value/sum).toFixed(1)+'%':'0%'
+ }
+ sliders[0].setCustomValidity(fixed||sum?'':'请至少设置一项非零权重')
  const n=Number(f.papers.value),low=Number(f.minimum.value),cap=Number(f.cap.value)
  el('who').textContent=f.profile.value==='custom'?(f.elements.namedItem('name').value||'待填写姓名'):'王瑞 · Rui Wang'
  el('years').textContent=f.start.value+' – '+f.end.value;el('size').textContent=n+' 篇'
  el('edges').textContent=(n*Number(f.candidates.value)).toLocaleString()+' 条'
  el('reads').textContent=n*low+' – '+n*cap+' 篇次'
- el('planHint').textContent=+f.start.value>+f.end.value?'请检查年份顺序':low>cap||cap>+f.candidates.value?'最少全文 ≤ 最多全文 ≤ 候选上限':n*low>200?'全局最低全文不能超过 200 篇':+f.calls.value<n*low*3?'当前调用预算偏低，可能无法完成全文核查。':''
- const count=Math.min(9,Math.max(1,n));let map=''
+ el('planHint').textContent=+f.start.value>+f.end.value?'请检查年份顺序':low>cap||cap>+f.candidates.value?'最少全文 ≤ 最多全文 ≤ 候选上限':!fixed&&!sum?'请至少设置一项非零权重':+f.calls.value<n*low*3?'当前调用预算偏低，可能无法完成全文核查。':''
+ const count=Math.min(20,Math.max(1,n));let map=''
  for(let i=0;i<count;i++){
  const y= count===1?43:7+i*72/(count-1)
  map+='<path d="M15 43 C80 43 70 '+y+' 137 '+y+'" stroke="#518699" fill="none"/>'

@@ -113,9 +113,11 @@ def configure(data, root):
         raise ValueError("请选择研究对象")
     n, low, cap, candidates, start, end, calls = (int(data[k]) for k in
                                                  ("papers", "minimum", "cap", "candidates", "start", "end", "calls"))
-    if not 1 <= n <= 9 or (data["profile"] == "course" and (n != 2 or not start <= 2020 <= end)):
+    if not 1 <= n <= 20:
+        raise ValueError("代表作篇数须为 1–20")
+    if (data["profile"] == "course" and (n != 2 or not start <= 2020 <= end)):
         raise ValueError("课程样例固定两篇 2020 年代表作，年份范围须包含 2020")
-    if n * low > 200 or not 1 <= low <= cap <= min(30, candidates) or not 10 <= calls <= (3000 if data["profile"] == "autonomous" else 1000):
+    if not 1 <= low <= cap <= min(30, candidates) or not 10 <= calls <= (3000 if data["profile"] == "autonomous" else 1000):
         raise ValueError("请检查全文数、候选数和调用预算")
     if not 1800 <= start <= end <= 2100:
         raise ValueError("起始年份不能晚于结束年份")
@@ -129,6 +131,9 @@ def configure(data, root):
         raise ValueError("关注方向请控制在 300 字以内")
     cfg["target"]["research_direction"] = focus or None
     sel["candidate_strategy"] = data.get("strategy", sel["candidate_strategy"])
+    keys = ("citations", "supply", "linked", "method")
+    if preset != "pure_llm" and any("w_" + k in data for k in keys):
+        sel["weights"] = {k: data.get("w_" + k) for k in keys}
     sel["representative_rule"] = data.get("rule", "balanced")
     for label, field in (("steps", "max_steps"), ("searches", "max_search_calls")):
         amount = int(data.get(label, run["budget"][field]))

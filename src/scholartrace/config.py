@@ -57,7 +57,21 @@ class ReplanningSettings(_Model):
     allow_partial_completion: bool = True
 
 
+class SelectionWeights(_Model):
+    citations: int = Field(ge=0, le=100)
+    supply: int = Field(ge=0, le=100)
+    linked: int = Field(ge=0, le=100)
+    method: int = Field(ge=0, le=100)
+
+    @model_validator(mode="after")
+    def nonzero(self):
+        if not sum(self.model_dump().values()):
+            raise ValueError("代表作权重不能全部为零")
+        return self
+
+
 class SelectionRules(_Model):
+    weights: SelectionWeights | None = None
     independent_search: bool = False
     representative_rule: Literal["balanced", "method", "breadth"] = "balanced"
     representative_papers: int = Field(default=3, ge=1, le=20)
@@ -72,7 +86,7 @@ class SelectionRules(_Model):
     exclude_paper_ids: list[str] = Field(default_factory=list)
     # 全文调度上限：每篇代表作最多下载多少篇全文；全局至少保留多少文档。
     fulltext_per_paper_cap: int = Field(default=20, ge=1, le=50)
-    min_documents: int = Field(default=12, ge=1, le=200)
+    min_documents: int = Field(default=12, ge=1, le=600)
     # 每篇代表作至少要有多少篇引用论文全文，才允许在引用分析阶段提前 finish。
     min_documents_per_paper: int = Field(default=3, ge=0, le=50)
     # 候选引用抽样：cited=纯被引降序；mixed=相关性/高被引/近期/随机分层。

@@ -110,3 +110,22 @@ def test_visual_scope_and_identity_fields(tmp_path):
                 dict(steps=-1), dict(focus="x"*301), dict(rule="untrusted"), dict(start=2027)):
         with pytest.raises(ValueError):
             configure({**job, **bad}, tmp_path)
+
+
+def test_weighted_count_and_order(tmp_path):
+    from scholartrace.research.live_selection import weighted_scores
+
+    data = dict(DATA, profile="autonomous", papers=20, minimum=15, cap=20,
+                w_method="100", w_citations="0", w_supply="0", w_linked="0")
+    rules = configure(data, tmp_path).run.selection
+    assert rules.min_documents == 300 and rules.representative_papers == 20
+    papers = [SimpleNamespace(paper_id="a", citation_count=300), SimpleNamespace(paper_id="b", citation_count=5)]
+    stats = {"a": {"quality": {"method_hint": 1}}, "b": {"quality": {"method_hint": 3}}}
+    weights = rules.weights.model_dump()
+    scores = weighted_scores(papers, stats, weights)
+    assert scores["a"]["score"] < scores["b"]["score"]
+    scores = weighted_scores(papers, stats, dict(weights, citations=100, method=0))
+    assert scores["a"]["score"] > scores["b"]["score"]
+    for override in [dict(papers=0), dict(papers=21), dict(w_method=0), dict(w_method=101)]:
+        with pytest.raises(ValueError):
+            configure({**data, **override}, tmp_path)

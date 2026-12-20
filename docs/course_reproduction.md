@@ -29,3 +29,9 @@ python scripts/audit_llm.py --unseeded "outputs/runs/$id"
 模型使用[主控提示词](../src/scholartrace/prompts/__init__.py)、[分类提示词](../src/scholartrace/research/classify.py)和[反思复查提示词](../src/scholartrace/research/reflection.py)。程序自动填充当前目标、工具、预算和原句。保留空的 target_work_ids 与 check_citing_ids，不使用候选快照或断点。下载失败、限流、来源更新与模型差异可能改变结果。
 
 在对应运行目录中打开 research_report.html，用 evidence.csv 的证据编号和 documents.json 返回原文。coverage.json 记录覆盖，decision_log.jsonl 和 reflection.jsonl 记录步骤，llm_audit.json 用于检查自主运行与归因。审计需要本地原始 PDF。作者无重叠不能证明机构独立，论文共同署名也不能证明个人评价。
+
+## 自主选篇的数量和权重
+
+网页自主或自定义模式可填 1–20 篇，课程示例固定 2 篇。每篇最低全文数乘篇数得到全局最低需求，调高篇数时也应检查模型和检索预算。若达标作品不足，会报告缺口。
+
+网页默认按被引量 25、有效全文数 25、正文定位线索 20、方法线索 30 配比。每项 0–100，不能全为零。被引量先取 log(1+x)，各项再除以入围池对应最大值，全零指标记 0，缺失记中性 0.5。按输入配比加权换算为百分制并排序，连同逐项分数交给模型。模型可以按方向、原创性等调整选择，需解释取舍。身份核验与供给门槛不由分数覆盖。刚好足额时无法改变入选集合。selection_decision.json 中 ranking 保存明细。历史 YAML 未配置 weights 时沿用原流程。

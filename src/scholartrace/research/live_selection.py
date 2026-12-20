@@ -1,5 +1,6 @@
 """Live publication discovery and conservative byline reconciliation."""
 import json
+import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 
@@ -173,6 +174,25 @@ def evidence_pool(papers, stats, limit):
     return linked if len(linked) > limit else papers
 
 
+def weighted_scores(papers, stats, weights):
+    """Scale observed counts within this pool. Unknowns contribute a neutral half score."""
+    features = {}
+    for p in papers:
+        row = stats.get(p.paper_id, {})
+        quality = row.get("quality") or {}
+        hits = p.citation_count
+        features[p.paper_id] = dict(citations=math.log1p(hits) if hits is not None else None,
+                                    supply=row.get("valid_documents"), linked=quality.get("linked_hint"),
+                                    method=quality.get("method_hint"))
+    peaks = {k: max((f[k] or 0 for f in features.values()), default=0) for k in weights}
+    results = {}
+    for key, values in features.items():
+        parts = {k: None if v is None else round(v / (peaks[k] or 1), 5) for k, v in values.items()}
+        total = sum(w * (0.5 if parts[k] is None else parts[k]) for k, w in weights.items())
+        results[key] = {"components": parts, "score": round(100 * total / sum(weights.values()), 3)}
+    return results
+
+
 def choose(ctx, papers, limit):
     settings = getattr(getattr(getattr(ctx, "config", None), "run", None), "selection", None)
     independent = getattr(settings, "independent_search", False)
@@ -229,6 +249,14 @@ def choose(ctx, papers, limit):
             k: v for k, v in (stats.get(i) or {}).get("quality", {}).items() if k != "samples"
         }} for i in pool},
     }
+    weights = getattr(settings, "weights", None)
+    if weights:
+        ratios = weights.model_dump()
+        scores = weighted_scores(papers, stats, ratios)
+        rows.sort(key=lambda row: -scores[row[0]]["score"])
+        request["ranking"] = {"weights": ratios, "scores": scores, "all_required": count == len(pool)}
+        system += ("以 ranking 中的加权得分为主要排序依据，依次考虑被引量对数、有效全文数、正文定位数和方法线索数。"
+                   "缺失项按中性半分计。若偏离得分顺序，请说明原因。若全部入选，说明无额外备选。")
     rule = getattr(settings, "representative_rule", "balanced")
     system += {"balanced": "兼顾原创贡献、可核查性与方向多样性。",
                "method": "在可核查作品中优先可复用方法、资源和明确实验语境。",
@@ -263,7 +291,7 @@ def choose(ctx, papers, limit):
     if getattr(ctx, "store", None) is not None:
         audit = {i: request["live_coverage"][i].get("quality", {}) for i in ids}
         ctx.store.write_json("selection_decision.json", {"pool": rows, "decision": decision,
-                                                          "observed_quality": audit})
+                                                          "observed_quality": audit, "ranking": request.get("ranking")})
     return selected
 
 def _compatible(a, b):
