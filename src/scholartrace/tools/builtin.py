@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -954,6 +955,20 @@ class CollectCitationsTool(_Tool):
         return ToolResult(tool=self.spec.name, ok=True, data=data)
 
 
+def _download_selected(ctx, url, directory, *, filename, **kwargs):
+    # The in-memory index is scoped to this invocation. The model must first select the document.
+    cached = getattr(ctx, "probe_files", {}).get(url)
+    if cached:
+        path, expected = cached
+        if path.parent.resolve() == directory.resolve() and path.is_file():
+            data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() == expected:
+                dest = directory / filename
+                dest.write_bytes(data)
+                return dest, expected
+    return download_pdf(url, directory, filename=filename, **kwargs)
+
+
 class FindOpenVersionTool(_Tool):
     spec = ToolSpec(
         name="find_open_version",
@@ -1097,7 +1112,8 @@ class FindOpenVersionTool(_Tool):
         with ThreadPoolExecutor(max_workers=min(3, len(prepared))) as pool:
             futures = {
                 pool.submit(
-                    download_pdf,
+                    _download_selected,
+                    ctx,
                     url,
                     ctx.pdf_dir,
                     filename=f"{paper_id.replace(':', '_')}.pdf",

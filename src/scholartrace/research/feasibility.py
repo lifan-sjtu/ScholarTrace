@@ -1,13 +1,13 @@
 """选篇前的低成本全文可行性预探测。
 
-只做两件事：统计一篇候选代表作在 Semantic Scholar 引用边中带开放全文链接的
-引用论文数；对其中少量引用论文真正下载、解析并做首页标题冲突检查，用成功
+抽样检查开放全文供给、题名一致性、引用定位与署名完整度。用下载成功
 比例估计正式阶段能否满足 ``min_documents_per_paper``。探测结果只作选篇依据，
 不写入正式证据/文档集合。
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from concurrent.futures import ThreadPoolExecutor
 
@@ -91,17 +91,20 @@ def inspect_body(paper, pages):
 
 
 def _probe_one(ctx, paper, citing_id, url, title):
+    """单次探测只返回可行性线索，不写入正式证据。"""
     paper_id = paper.paper_id
-    """下载并解析一篇探测引用；返回 (有效, 错误, 命中 URL)。"""
 
-    filename = f"probe_{paper_id.replace(':', '_')[:48]}_{citing_id.replace(':', '_')[:32]}.pdf"
+    token = hashlib.sha256(f"{paper_id}|{citing_id}|{url}".encode()).hexdigest()[:32]
+    filename = f"probe_{token}.pdf"
     try:
-        path, _ = download_pdf(url, ctx.pdf_dir, filename=filename, timeout=15.0, max_retries=0)
+        path, digest = download_pdf(url, ctx.pdf_dir, filename=filename, timeout=15.0, max_retries=0)
         pages = extract_pages(path)
         if not pages:
             return False, "PDF 无可解析正文", url
         if pdf_title_conflict(title, pages[0].text):
             return False, "PDF 首页与引用论文标题严重不符", url
+        if hasattr(ctx, "probe_files"):
+            ctx.probe_files[url] = (path, digest)
         try:
             return True, "", inspect_body(paper, pages)
         except Exception as exc:
@@ -184,6 +187,14 @@ def probe_paper(ctx, paper, settings, edges: list[dict] | None = None) -> PaperF
         reason = f"已探测 {valid}/{attempts} 篇有效全文，低于每篇最低 {required} 篇"
     if errors and status == "feasible":
         reason = f"{reason}；部分探测失败：{errors[0]}"
+    hints = {s["id"]: ("probe_method" if s.get("method_hint") else "probe_linked")
+             for s in samples if s["id"] and s.get("linked_hint")}
+    for edge in edges or []:
+        sid = (edge.get("citingPaper") or {}).get("paperId")
+        if sid and any(s["id"] == sid and s["valid"] for s in samples):
+            edge["_tested_url"] = _urls(edge["citingPaper"])[0]
+        if sid in hints:
+            edge["_probe_hint"] = hints[sid]
     quality = {k: sum(bool(s.get(k)) for s in samples if s["valid"])
                for k in ("reference", "body_hint", "linked_hint", "method_hint", "citing_ids_complete", "inspection_error")}
     target = getattr(getattr(getattr(ctx, "config", None), "target", None), "openalex_id", None)
@@ -212,6 +223,7 @@ def probe_papers(ctx, papers, settings, *, target: int | None = None) -> tuple[l
     from .citations import paper_key
 
     ctx.live_edges = getattr(ctx, "live_edges", {}) or {}
+    ctx.probe_files = getattr(ctx, "probe_files", {})
     stats: dict[str, dict] = {}
     eligible = []
     fs = settings.feasibility

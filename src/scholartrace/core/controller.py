@@ -533,7 +533,11 @@ class Controller:
                     "title": cite.citing_title[:125],
                     "recheck": cite.citing_paper_id.removeprefix("openalex:") in self.config.run.selection.check_citing_ids,
                 }
-                for cite in (state.candidate_citations if self.decision_source == "rule" else self._relevant_citations(state, only_new=self.config.agent.strict_llm))
+                for cite in (state.candidate_citations if self.decision_source == "rule" else self._relevant_citations(
+                    state, only_new=self.config.agent.strict_llm,
+                    cap=min(self.config.run.selection.fulltext_checks_per_paper,
+                            self.config.run.selection.fulltext_per_paper_cap)
+                    if self.config.agent.strict_llm else None))
             ],
             "evidence": [
                 {
@@ -617,6 +621,7 @@ class Controller:
                       if p["document_count"] < selection.min_documents_per_paper}
             context["citations"].sort(key=lambda item: item["cited_paper_id"] not in needed)
             context["citations"] = [] if pending else context["citations"][:20]
+            context["citations"] = self._shared_slots(context["citations"], state, context["papers"])
             context["evidence"] = [item for item in context["evidence"] if not item["reason"]]
             slots = {p["paper_id"]: p["remaining_downloads"] for p in context["papers"]}
             for candidate in context["citations"]:
@@ -643,7 +648,27 @@ class Controller:
         return context
 
     @staticmethod
-    def _relevant_citations(state: ResearchState, *, only_new: bool = False) -> list[Any]:
+    def _shared_slots(rows, state, papers):
+        # Bound the entire visible batch, including aliases for shared citing papers.
+        remaining = {p["paper_id"]: p["remaining_downloads"] for p in papers}
+        groups = {}
+        for c in state.candidate_citations:
+            groups.setdefault(c.citing_paper_id, set()).add(c.cited_paper_id)
+        visible = []
+        seen = set()
+        for row in rows:
+            pid = row["citing_paper_id"]
+            targets = groups[pid] & remaining.keys()
+            if pid in seen or any(remaining[k] <= 0 for k in targets):
+                continue
+            visible.append(row)
+            seen.add(pid)
+            for k in targets:
+                remaining[k] -= 1
+        return visible
+
+    @staticmethod
+    def _relevant_citations(state: ResearchState, *, only_new: bool = False, cap: int | None = None) -> list[Any]:
         """按代表作均衡挑选候选引用，避免上下文被第一篇的 50 条占满。
 
         每篇代表作最多保留 15 条；与当前文档/证据相关的引用优先，
@@ -676,6 +701,13 @@ class Controller:
                      if g.type == GapType.FULLTEXT_UNAVAILABLE and g.status == GapStatus.EXHAUSTED}
         if only_new:
             exhausted.update(indexed_docs.values())
+            if cap is not None:
+                # One selected PDF consumes a slot for every target it cites.
+                downloaded = set(indexed_docs.values())
+                for group in buckets.values():
+                    linked = {c.citing_paper_id for c in group}
+                    if len(linked & downloaded) >= cap:
+                        exhausted.update(linked)
         ranked = []
         for items in buckets.values():
             items = [i for i in items if i.citing_paper_id not in exhausted]
@@ -850,11 +882,13 @@ class Controller:
             for paper in state.representative_papers
             if not self.config.agent.strict_llm and paper.paper_id not in cited_with_evidence and docs_per_paper.get(paper.paper_id, 0) >= 5
         }
+        blocked = {c.citing_paper_id for c in state.candidate_citations
+                   if docs_per_paper.get(c.cited_paper_id, 0) >= per_paper_cap}
         unattempted = [
             cite
             for cite in state.candidate_citations
             if cite.citing_paper_id not in doc_papers
-            and cite.citing_paper_id not in exhausted_citing
+            and cite.citing_paper_id not in exhausted_citing | blocked
             and cite.cited_paper_id not in low_yield
             and docs_per_paper.get(cite.cited_paper_id, 0) < per_paper_cap
         ]

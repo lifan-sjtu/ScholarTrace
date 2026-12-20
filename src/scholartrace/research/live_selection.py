@@ -154,6 +154,12 @@ def _combination_problems(ctx, selected, settings) -> list[str]:
     return problems
 
 
+def evidence_pool(papers, stats, limit):
+    """Require joint bibliography/body hints only when the model retains a choice."""
+    linked = [p for p in papers if stats.get(p.paper_id, {}).get("quality", {}).get("linked_hint", 0)]
+    return linked if len(linked) > limit else papers
+
+
 def choose(ctx, papers, limit):
     settings = getattr(getattr(getattr(ctx, "config", None), "run", None), "selection", None)
     independent = getattr(settings, "independent_search", False)
@@ -179,6 +185,8 @@ def choose(ctx, papers, limit):
             f"实时全文供给不足：只有 {len(papers)} 篇候选达到可行性门槛，"
             f"无法选出 {limit} 篇代表作。{detail}"
         )
+    if independent:
+        papers = evidence_pool(papers, stats, limit)
     pool = {p.paper_id: p for p in papers}
     count = min(len(pool), limit)
     rows = [[p.paper_id, p.title, p.year, p.doi, p.citation_count, len(p.authors)] for p in papers]
@@ -190,6 +198,8 @@ def choose(ctx, papers, limit):
         system += ('先比较学术贡献和方向代表性，再结合 quality 中可定位正文、署名可比、方法语境及作者顺序。'
                    '重视第一作者和有独特可追踪贡献的工作，避免只按下载率挑选。未知不视为零，线索不能证明采用。'
                    '不按评价倾向筛选。reason 说明相对备选方案的取舍和限制。')
+        system += ('必须优先原创研究。每个 reasons 值具体比较 linked_hint、method_hint 与有效样本数，'
+                   '不得把模型猜测的论文内容、作者贡献、资源发布当成事实。若有方法线索优先覆盖至少一篇。')
         system += '额外返回 reasons 对象，键为各入选完整 ID，值为该论文的正面选择依据。只解释最终入选项。'
     request = {
         "required_count": count,
@@ -200,17 +210,19 @@ def choose(ctx, papers, limit):
     }
     decision = ctx.llm.complete_json(system=system, user=json.dumps(request, ensure_ascii=False))
     if independent:
-        for attempt in range(2):
+        methods = {i for i in pool if stats.get(i, {}).get("quality", {}).get("method_hint")}
+        for attempt in range(3):
             reasons = decision.get("reasons")
             picked = decision.get("ids")
             if (isinstance(reasons, dict) and isinstance(picked, list) and len(picked) == count
                     and all(isinstance(k, str) and k in pool for k in picked)
+                    and (not methods or not methods.isdisjoint(picked))
                     and set(picked) == set(reasons) and len(reasons) == count
                     and all(isinstance(v, str) and v.strip() for v in reasons.values())):
                 break
-            if attempt:
-                raise ValueError("代表作缺少一一对应的理由")
-            request["feedback"] = "核对 ids、reasons 完整键名和数量，必须一一对应"
+            if attempt == 2:
+                raise ValueError("代表作缺少方法线索覆盖或逐篇选择理由")
+            request["feedback"] = "核对 ids、reasons 完整键名和数量，必须一一对应。若以下集合非空，从中至少选择一篇有方法语境线索的论文：" + str(sorted(methods))
             decision = ctx.llm.complete_json(system=system, user=json.dumps(request, ensure_ascii=False))
     ids = decision.get("ids")
     if (not isinstance(ids, list) or len(ids) != count or len(set(ids)) != count

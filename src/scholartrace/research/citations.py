@@ -366,8 +366,10 @@ def collect_candidate_citations(
                         "publication_year": citing.get("year"),
                         "cited_by_count": citing.get("citationCount") or 0,
                         "authorships": [{"author": {"display_name": a.get("name"), "s2_id": a.get("authorId")}} for a in citing.get("authors") or []],
-                        "primary_location": {"pdf_url": url},
+                        "primary_location": {"pdf_url": item.get("_tested_url") or url},
                         "_source": "semantic_scholar",
+                        "_tested_url": item.get("_tested_url"),
+                        "_signal": item.get("_probe_hint", "") if independent else "",
                         "_s2_authors": citing.get("authors") or [],
                     })
             except Exception as exc:  # noqa: BLE001 - optional source
@@ -380,7 +382,7 @@ def collect_candidate_citations(
                 edges = semantic_scholar.paper_citation_contexts(key, limit=min(500, len(s2_works)))
                 signals = {str((e.get("citingPaper") or {}).get("paperId")): intent_signal(e) for e in edges}
                 for row in s2_works:
-                    row["_signal"] = signals.get(row["id"].removeprefix("s2:"), "")
+                    row["_signal"] = signals.get(row["id"].removeprefix("s2:")) or row["_signal"]
                 signal_status = "ok"
             except ProviderError as exc:
                 signal_status = f"HTTP {exc.status}"
@@ -465,6 +467,9 @@ def collect_candidate_citations(
                     match["_signal"] = item["_signal"]
                 if item.get("_s2_authors"):
                     attach_byline(match, item["_s2_authors"])
+                if item.get("_tested_url") and name_key(item.get("title") or "") == name_key(match.get("title") or ""):
+                    match["_tested_url"] = item["_tested_url"]
+                    match["primary_location"] = item["primary_location"]
                 if not (match.get("primary_location") or {}).get("pdf_url"):
                     match["primary_location"] = item.get("primary_location") or {}
             for alias in keys:
@@ -489,6 +494,7 @@ def collect_candidate_citations(
             with ThreadPoolExecutor(max_workers=3) as pool:
                 list(pool.map(lambda w: hydrate_byline(w, openalex), missing[:24]))
         batch.stats[paper.paper_id].update(signal_status=signal_status,
+                                           probe_signals=sum(str(w.get("_signal")).startswith("probe_") for w in works),
                                            signals=sum(bool(w.get("_signal")) for w in works),
                                            bridged=sum(bool(w.get("_bridge")) for w in works))
         target_id = config.target.openalex_id or getattr(resolved_author, "author_id", None)
@@ -523,7 +529,9 @@ def collect_candidate_citations(
                     w["_team"] in {"shared_author", "target_author"},
                     not (w.get("primary_location") or {}).get("pdf_url"),
                     independent and w["_team"] != "disjoint",
-                    {"action": 0, "methodology": 1, "influential": 2}.get(w.get("_signal"), 3),
+                    {"action": 0, "methodology": 1, "probe_method": 1, "influential": 2,
+                     "probe_linked": 3}.get(w.get("_signal"), 4),
+                    not w.get("_tested_url"),
                     not re.search(r"arxiv\.org/pdf|aclanthology\.org", (w.get("primary_location") or {}).get("pdf_url") or "", re.I),
                     not re.search(r"arxiv\.org/pdf|aclanthology\.org|\.pdf($|\?)", (w.get("primary_location") or {}).get("pdf_url") or "", re.I),
                     bool(re.search(r"\b(survey|review)\b", title, re.I)),
