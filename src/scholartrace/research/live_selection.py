@@ -22,6 +22,19 @@ def resolve(client, doi):
     return None
 
 
+def review_signal(work):
+    if work.get("type") == "review":
+        return "metadata"
+    index = work.get("abstract_inverted_index") or {}
+    words = sorted((i, token) for token, offsets in index.items() for i in offsets)
+    abstract = " ".join(t for _, t in words)
+    if re.search(r"\b(?:this (?:systematic |comprehensive )?(?:survey|review)\b|"
+                 r"we (?:present|provide|conduct) (?:a |an )?(?:systematic |comprehensive )?(?:survey|review)\b|"
+                 r"we survey (?:the |recent ))", abstract, re.I):
+        return "abstract"
+    return "no_signal" if abstract else "unknown"
+
+
 def ownership(work, key, career):
     year = work.get("publication_year") or 0
     periods = [p for p in career if p.start <= year <= p.end]
@@ -36,7 +49,7 @@ def ownership(work, key, career):
     status = ("ambiguous" if len(rows) != 1 else "outside_timeline" if not periods else
               "missing" if not raw and not institutions else "matched" if matched else "conflict")
     return dict(id=work.get("id"), title=work.get("title"), year=year, status=status,
-                affiliations=raw or institutions, matched=matched, sources=[p.source for p in periods])
+                review_signal=review_signal(work), affiliations=raw or institutions, matched=matched, sources=[p.source for p in periods])
 
 
 def publications(ctx, author):
@@ -164,7 +177,9 @@ def choose(ctx, papers, limit):
     settings = getattr(getattr(getattr(ctx, "config", None), "run", None), "selection", None)
     independent = getattr(settings, "independent_search", False)
     if settings is not None and independent:
-        original = [p for p in papers if not re.search(
+        records = getattr(ctx, "works", {})
+        original = [p for p in papers if review_signal(records.get(p.paper_id, {})) not in {"metadata", "abstract"}
+                    and not re.search(
             r"\b(?:survey|literature review|systematic review|meta-analysis|overview of)\b", p.title, re.I
         )]
         if len(original) >= limit:
@@ -234,7 +249,9 @@ def choose(ctx, papers, limit):
         if problems:
             raise ValueError("选篇组合不满足覆盖可行性：" + "；".join(problems))
     if getattr(ctx, "store", None) is not None:
-        ctx.store.write_json("selection_decision.json", {"pool": rows, "decision": decision})
+        audit = {i: request["live_coverage"][i].get("quality", {}) for i in ids}
+        ctx.store.write_json("selection_decision.json", {"pool": rows, "decision": decision,
+                                                          "observed_quality": audit})
     return selected
 
 def _compatible(a, b):

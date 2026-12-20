@@ -138,3 +138,16 @@ def test_shared_document_cannot_overflow_another_group():
     papers = [{"paper_id": k, "remaining_downloads": 1} for k in "AB"]
     rows = [vars(e) for e in edges[1:]]
     assert Controller._shared_slots(rows, state, papers) == rows[:1]
+
+
+def test_review_detection_without_title_or_id_allowlist():
+    from scholartrace.research.live_selection import review_signal
+
+    def signal(text):
+        index = {t: [i] for i, t in enumerate(text.split())}
+        return review_signal({"abstract_inverted_index": index})
+
+    assert signal("In this survey we compare models") == "abstract"
+    assert signal("This survey paper analyzes methods") == "abstract"
+    assert signal("We compare with a previous survey") == "no_signal"
+    assert review_signal({}) == "unknown"

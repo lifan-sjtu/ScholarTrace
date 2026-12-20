@@ -52,6 +52,9 @@ class OpenAlexClient:
 
         if self.list_limited:
             raise ProviderError("OpenAlex list quota exhausted", status=429)
+        fields = WORK_FIELDS
+        if any(f.startswith("author.id:") for f in filters):
+            fields += ",abstract_inverted_index"
         works: list[dict[str, Any]] = []
         cursor = "*"
         for index in range(max_pages):
@@ -61,7 +64,7 @@ class OpenAlexClient:
             extra: dict[str, Any] = {"sort": sort} if sort else {}
             try:
                 data = self._http.get_json("/works", self._params(
-                    filter=",".join(filters), **{"per-page": per_page}, **paging, **extra, select=WORK_FIELDS,
+                    filter=",".join(filters), **{"per-page": per_page}, **paging, **extra, select=fields,
                 ))
             except ProviderError as exc:
                 self.list_limited = exc.status == 429
