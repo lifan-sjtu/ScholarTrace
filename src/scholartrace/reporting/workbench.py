@@ -134,7 +134,6 @@ def configure(data, root):
     keys = ("citations", "supply", "linked", "method")
     if preset != "pure_llm" and any("w_" + k in data for k in keys):
         sel["weights"] = {k: data.get("w_" + k) for k in keys}
-        sel["weights"]["direction"] = data.get("w_direction", 0) if focus else 0
     sel["representative_rule"] = data.get("rule", "balanced")
     for label, field in (("steps", "max_steps"), ("searches", "max_search_calls")):
         amount = int(data.get(label, run["budget"][field]))

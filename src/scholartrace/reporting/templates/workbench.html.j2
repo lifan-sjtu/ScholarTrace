@@ -103,7 +103,7 @@ nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}
 <label>候选引用筛选<select name="strategy"><option value="mixed">分层召回 · 相关性、被引、年份</option><option value="cited">按被引量降序</option></select></label>
 <label>每篇最少全文<input name="minimum" type="number" min="1" max="30" value="12" required></label>
 <label>每篇最多全文<input name="cap" type="number" min="1" max="30" value="18" required></label>
-<div class="wide"><strong id="topicTitle">研究方向</strong> <small>点击多选，不选则不限方向</small>
+<div class="wide"><strong id="topicTitle">研究方向</strong> <small>可多选，优先考虑符合任一所选方向的论文</small>
 <div class="topics" role="group" aria-labelledby="topicTitle">
 <label><input type="checkbox" value="机器翻译">机器翻译</label>
 <label><input type="checkbox" value="领域适应">领域适应</label>
@@ -118,8 +118,7 @@ nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}
 <label>有效全文数<output></output><input type="range" name="w_supply" value="25" min="0" max="100"></label>
 <label>正文定位线索<output></output><input type="range" name="w_linked" value="20" min="0" max="100"></label>
 <label>方法采用线索<output></output><input type="range" name="w_method" value="30" min="0" max="100"></label>
-<label class="wide">研究方向匹配度<output></output><input type="range" name="w_direction" value="25" min="0" max="100"></label>
-<small class="wide" id="directionHint"></small></div><button type="button" id="resetWeights">恢复默认</button>
+</div><button type="button" id="resetWeights">恢复默认</button>
 <small>按比例自动归一化，模型结合得分和方向偏好选篇。身份与全文门槛始终生效。入围数刚好等于所选篇数时，只影响排序。</small></div>
 </div></fieldset>
 <fieldset><legend><b>03</b> 调用预算 <small>必填</small></legend><div class="grid three">
@@ -163,13 +162,11 @@ function selectedFocus(){
 function preview(){
  const fixed=f.profile.value==='course',focus=selectedFocus()
  el('topicStatus').textContent=focus?'当前关注　'+focus:'当前不限研究方向'
- const active=s=>s.name!=='w_direction'||!!focus
- const sum=sliders.reduce((a,s)=>a+(active(s)?Number(s.value):0),0)
- el('directionHint').textContent=focus?'模型按题名判断方向相关性，方向权重大于零时额外调用一次。':'勾选方向后可调。多个方向共用一项权重。'
+ const sum=sliders.reduce((a,s)=>a+Number(s.value),0)
  el('weights').hidden=fixed
  for(const s of sliders){
-   s.disabled=fixed||!active(s)
-   s.previousElementSibling.textContent=sum&&active(s)?(100*s.value/sum).toFixed(1)+'%':'0%'
+   s.disabled=fixed
+   s.previousElementSibling.textContent=sum?(100*s.value/sum).toFixed(1)+'%':'0%'
  }
  sliders[0].setCustomValidity(fixed||sum?'':'请至少设置一项非零权重')
  const n=Number(f.papers.value),low=Number(f.minimum.value),cap=Number(f.cap.value)

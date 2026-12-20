@@ -131,39 +131,30 @@ def test_weighted_count_and_order(tmp_path):
             configure({**data, **override}, tmp_path)
 
 
-def test_direction_ranking(tmp_path):
-    from scholartrace.research.live_selection import direction_scores, weighted_scores
-
-    job = dict(DATA, profile="autonomous", w_method=25, w_citations=25, w_supply=25, w_linked=25, w_direction=50)
-    assert configure(job, tmp_path).run.selection.weights.direction == 0
-    cfg = configure(dict(job, focus="机器翻译"), tmp_path)
-    weights = cfg.run.selection.weights.model_dump()
-    assert weights["direction"] == 50
-    llm = SimpleNamespace(complete_json=lambda **kwargs: {"a": 90, "b": 10, "c": 101, "d": True})
-    values = direction_scores(llm, "机器翻译", [["a", "Translation"], ["b", "Vision"]])
-    assert values == {"a": 90, "b": 10}
-    papers = [SimpleNamespace(paper_id=i, citation_count=3) for i in "abc"]
-    rank = weighted_scores(papers, {}, weights, values)
-    assert rank["a"]["score"] > rank["c"]["score"] > rank["b"]["score"]
+def test_direction_does_not_change_weights(tmp_path):
+    job = dict(DATA, profile="autonomous", w_method=30, w_citations=25, w_supply=25, w_linked=20)
+    cfg = configure(dict(job, focus="机器翻译、语义解析"), tmp_path)
+    assert cfg.target.research_direction == "机器翻译、语义解析"
+    assert cfg.run.selection.weights == configure(job, tmp_path).run.selection.weights
+    assert "direction" not in cfg.run.selection.weights.model_dump()
 
 
 def test_multi_direction_request(tmp_path):
-    from scholartrace.research.live_selection import direction_scores
+    from scholartrace.research.live_selection import choose
 
-    focus = "机器翻译、语义解析、低资源语言"
-    job = dict(DATA, profile="autonomous", focus=focus, w_method=30, w_citations=25,
-               w_supply=25, w_linked=20, w_direction=25)
-    cfg = configure(job, tmp_path)
-    assert cfg.target.research_direction == focus
-    assert cfg.run.selection.weights.direction == 25
+    cfg = configure(dict(DATA, profile="autonomous", focus="机器翻译、语义解析", w_method=30,
+                         w_citations=25, w_supply=25, w_linked=20), tmp_path)
+    calls = []
 
     def complete_json(system, user):
-        assert "任一方向" in system
-        assert json.loads(user)["focus"] == focus
-        return {"p": 93}
+        calls.append(json.loads(user))
+        return {"ids": ["p"], "reason": "符合方向", "reasons": {"p": "机器翻译"}}
 
-    llm = SimpleNamespace(complete_json=complete_json)
-    assert direction_scores(llm, cfg.target.research_direction, [["p", "Semantic Parsing"]]) == {"p": 93}
+    ctx = SimpleNamespace(config=cfg, llm=SimpleNamespace(complete_json=complete_json))
+    paper = SimpleNamespace(paper_id="p", title="Translation", citation_count=1, authors=[], doi=None, year=2020)
+    assert choose(ctx, [paper], 1) == [paper]
+    assert len(calls) == 1 and calls[0]["focus"] == "机器翻译、语义解析"
+    assert "direction" not in calls[0]["ranking"]["weights"]
 
 
 def test_workbench_directions_are_choice_only():
@@ -172,4 +163,5 @@ def test_workbench_directions_are_choice_only():
     template = Path("src/scholartrace/reporting/templates/workbench.html.j2").read_text(encoding="utf8")
     assert 'name="focus"' not in template
     assert template.split('class="topics"')[1].split("</div>")[0].count('type="checkbox"') == 5
+    assert "w_direction" not in template
     assert "focus:selectedFocus()" in template

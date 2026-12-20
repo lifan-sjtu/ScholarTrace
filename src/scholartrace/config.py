@@ -58,7 +58,14 @@ class ReplanningSettings(_Model):
 
 
 class SelectionWeights(_Model):
-    direction: int = Field(default=0, ge=0, le=100)
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_legacy_direction(cls, data):
+        # Earlier workbench runs saved a fifth slider in input.yaml.
+        if isinstance(data, dict) and "direction" in data:
+            return {k: v for k, v in data.items() if k != "direction"}
+        return data
+
     citations: int = Field(ge=0, le=100)
     supply: int = Field(ge=0, le=100)
     linked: int = Field(ge=0, le=100)
