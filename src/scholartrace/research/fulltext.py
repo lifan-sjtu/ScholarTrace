@@ -99,6 +99,12 @@ def download_pdf(
     if not name.lower().endswith(".pdf"):
         name += ".pdf"
     path = dest_dir / name
+    if client is None:
+        from .pdf_reuse import reuse_pdf
+
+        reused = reuse_pdf(url, path, max_bytes)
+        if reused:
+            return reused
 
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
