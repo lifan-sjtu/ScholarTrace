@@ -28,7 +28,8 @@ def _state(**overrides: object) -> ResearchState:
 
 def test_registry_exposes_stage_filtered_tools() -> None:
     registry = default_registry()
-    assert len(registry.names()) == 16
+    assert len(registry.names()) == 17
+    assert "revise_selection" in registry.names()
     input_tools = [item["name"] for item in registry.schemas(WorkflowStage.INPUT)]
     assert "search_author" in input_tools
     assert "verify_author" not in input_tools

@@ -160,3 +160,20 @@ def test_cross_sentence_extension(subject, valid):
     result = apply_guards(quote, [CitationType.METHOD_EXTENSION], Sentiment.NEUTRAL, "model",
                           section=None, target_title=paper.title, verified=True, resolved_marker=marker)
     assert result.included == valid
+
+
+def test_selection_combination_checks_unique_global_coverage():
+    from scholartrace.research.live_selection import _combination_problems
+
+    def edges(*ids):
+        return [{"citingPaper": {"paperId": i, "openAccessPdf": {"url": f"https://example.org/{i}.pdf"}}}
+                for i in ids]
+
+    papers = [NS(paper_id="openalex:W1"), NS(paper_id="openalex:W2")]
+    settings = NS(min_documents_per_paper=1, min_documents=3)
+    ctx = NS(live_edges={"openalex:W1": edges("x", "x"), "openalex:W2": edges("x", "y")})
+    # 单篇各达标，但共享引用去重后只有 2 篇，低于全局 3 篇。
+    problems = _combination_problems(ctx, papers, settings)
+    assert any("去重" in p and "2" in p for p in problems)
+    ctx.live_edges["openalex:W2"] = edges("y", "z")
+    assert not _combination_problems(ctx, papers, settings)

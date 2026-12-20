@@ -38,6 +38,25 @@ class TimeRange(_Model):
         return self
 
 
+class FeasibilitySettings(_Model):
+    """选篇前对候选论文做低成本全文可行性预探测。"""
+
+    enabled: bool = True
+    candidate_pool_size: int = Field(default=25, ge=1, le=100)
+    probe_per_paper: int = Field(default=5, ge=1, le=50)
+    min_success_probability: float = Field(default=0.8, ge=0.0, le=1.0)
+    allow_pool_expansion: bool = True
+
+
+class ReplanningSettings(_Model):
+    """覆盖不足时允许 LLM 受控修订选篇。"""
+
+    enabled: bool = True
+    max_revisions: int = Field(default=2, ge=0, le=10)
+    preserve_rejected_papers: bool = True
+    allow_partial_completion: bool = True
+
+
 class SelectionRules(_Model):
     independent_search: bool = False
     representative_papers: int = Field(default=3, ge=1, le=20)
@@ -61,6 +80,8 @@ class SelectionRules(_Model):
     candidate_cited: int = Field(default=10, ge=0, le=100)
     candidate_recent: int = Field(default=10, ge=0, le=100)
     candidate_random: int = Field(default=5, ge=0, le=100)
+    feasibility: FeasibilitySettings = Field(default_factory=FeasibilitySettings)
+    replanning: ReplanningSettings = Field(default_factory=ReplanningSettings)
 
 
 class BudgetConfig(_Model):

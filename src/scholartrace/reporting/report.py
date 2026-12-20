@@ -14,7 +14,9 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from ..config import SelectionRules
 from ..core.state import ResearchState
+from ..research.coverage import analyze_coverage
 from ..research.synthesis import build_claims as _build_claims  # noqa: F401
 from ..research.synthesis import team_audit
 from ..schemas import Claim, CoverageSummary, VerificationStatus
@@ -81,9 +83,10 @@ def stop_reason_summary(state: ResearchState, model_reason: str | None = None) -
     return "; ".join(parts)
 
 
-def build_coverage(state: ResearchState) -> CoverageSummary:
+def build_coverage(state: ResearchState, selection: SelectionRules | None = None) -> CoverageSummary:
     """覆盖率指标：全部是真实计数，分母为 0 时留空。"""
 
+    coverage = analyze_coverage(state, selection or SelectionRules())
     candidates = len(state.candidate_citations)
     papers = {cite.citing_paper_id for cite in state.candidate_citations}
     documents = len({doc.paper_id for doc in state.documents})
@@ -116,10 +119,18 @@ def build_coverage(state: ResearchState) -> CoverageSummary:
             "paper_coverage": round(len(cited_ids) / len(state.representative_papers), 4)
             if state.representative_papers
             else None,
+            "valid_documents": float(coverage["totals"]["valid_documents"]),
+            "coverage_deficit": float(coverage["totals"]["deficit"]),
+            "coverage_remaining_candidates": float(coverage["totals"]["remaining_candidates"]),
+            "coverage_target_documents": float(coverage["totals"]["target_documents"]),
+            "coverage_achievable_documents": float(coverage["totals"]["achievable_documents"]),
         },
         notes=(
             "计数来自本次运行产物；分母为 0 的指标留空，不以 0 代替未知（TASK.md §12）。"
             "claims_supported 指至少挂了一条证据编号的结论数。"
+            f"coverage_status={coverage['status']}；"
+            "valid_documents 只统计解析成功的文档；"
+            "documents_downloaded 含解析失败文档；positive_evidence 实际为被纳入正向结论的证据数。"
         ),
     )
 

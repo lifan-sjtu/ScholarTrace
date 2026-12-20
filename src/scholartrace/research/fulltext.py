@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 import time
+import unicodedata
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +28,7 @@ __all__ = [
     "extract_pages",
     "find_mentions",
     "open_access_pdf",
+    "pdf_title_conflict",
     "split_sentences",
 ]
 
@@ -421,6 +423,17 @@ def find_mentions(
                 hits += 1
             cursor = index + len(key)
     return found
+
+
+def pdf_title_conflict(title: str, first_page: str) -> bool:
+    """Flag major mismatches only. Shared title words allow preprint title variants."""
+    def words(text: str) -> set[str]:
+        text = unicodedata.normalize("NFKC", text).lower()
+        return set(re.findall(r"[a-z]{4,}", re.sub(r"(?<=[a-z])-\s+(?=[a-z])", "", text)))
+
+    expected = words(title)
+    opening = words(first_page[:1300])
+    return len(expected) >= 5 and len(opening) >= 30 and len(expected & opening) * 2 < len(expected)
 
 
 def open_access_pdf(work: dict) -> str | None:

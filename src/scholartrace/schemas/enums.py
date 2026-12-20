@@ -115,6 +115,7 @@ class ActionName(StrEnum):
     SEARCH_AUTHOR = "search_author"
     SEARCH_PUBLICATIONS = "search_publications"
     SELECT_PAPERS = "select_papers"
+    REVISE_SELECTION = "revise_selection"
     COLLECT_CITATIONS = "collect_citations"
     FIND_OPEN_VERSION = "find_open_version"
     MATCH_REFERENCE = "match_reference"

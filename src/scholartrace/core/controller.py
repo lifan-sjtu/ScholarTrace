@@ -10,6 +10,7 @@ from typing import Any
 
 from ..config import Config
 from ..llm.base import LLMClient, LLMError
+from ..research.coverage import analyze_coverage
 from ..schemas import (
     ActionName,
     Author,
@@ -336,6 +337,17 @@ class Controller:
             for p in state.representative_papers
         ):
             blocked.add("collect_citations")
+        if any(a["name"] == "revise_selection" for a in actions):
+            replanning = self.config.run.selection.replanning
+            report = self._coverage_report(state)
+            revisions = len(getattr(state, "revision_history", []))
+            per_paper_deficit = any(key != "total" for key in report["deficits"])
+            if (
+                not replanning.enabled
+                or not per_paper_deficit
+                or revisions >= replanning.max_revisions
+            ):
+                blocked.add("revise_selection")
         return [a for a in actions if a["name"] not in blocked]
 
     def _recommend(
@@ -375,22 +387,8 @@ class Controller:
 
         # 全局文档数达到阈值后，仍优先补齐代表作之间的最低覆盖。
         # 否则续跑会直接处理已有文档的 pending_pairs，导致某篇代表作长期没有全文。
-        selection = self.config.run.selection
-        cited_by_document = {
-            doc.paper_id: {
-                cite.cited_paper_id
-                for cite in state.candidate_citations
-                if cite.citing_paper_id == doc.paper_id
-            }
-            for doc in state.documents
-        }
-        covered = {
-            paper_id: sum(1 for cited_ids in cited_by_document.values() if paper_id in cited_ids)
-            for paper_id in {paper.paper_id for paper in state.representative_papers}
-        }
-        needs_balancing = any(
-            count < selection.min_documents_per_paper for count in covered.values()
-        )
+        report = self._coverage_report(state)
+        needs_balancing = bool(report["deficits"])
         if needs_balancing and allowed("find_open_version"):
             exhausted = {
                 gap.target_id
@@ -587,6 +585,24 @@ class Controller:
             context.pop("next_step_hint", None)
             downloaded = {doc.paper_id for doc in state.documents}
             selection = self.config.run.selection
+            report = self._coverage_report(state)
+            for paper in context["papers"]:
+                info = report["per_paper"].get(paper["paper_id"], {})
+                paper.update(
+                    {
+                        "valid_documents": info.get("valid_documents", 0),
+                        "target_documents": info.get("target_documents", 0),
+                        "coverage_deficit": info.get("deficit", 0),
+                        "remaining_candidates": info.get("remaining_candidates", 0),
+                    }
+                )
+            context["coverage_status"] = report["status"]
+            context["coverage_totals"] = report["totals"]
+            context["replanning"] = {
+                **selection.replanning.model_dump(mode="json"),
+                "revision_count": len(getattr(state, "revision_history", [])),
+                "archived_papers": len(getattr(state, "archived_papers", [])),
+            }
             cap = min(selection.fulltext_checks_per_paper, selection.fulltext_per_paper_cap)
             full = set()
             for paper in context["papers"]:
@@ -733,18 +749,13 @@ class Controller:
 
     # ---- 校验与执行 -----------------------------------------------------
 
+    def _coverage_report(self, state: ResearchState) -> dict[str, Any]:
+        """统一覆盖口径；控制器、结束判定与报告都使用同一份计算。"""
+
+        return analyze_coverage(state, self.config)
+
     def _coverage_deficits(self, state):
-        selection = self.config.run.selection
-        downloaded = {doc.paper_id for doc in state.documents}
-        deficits = {}
-        for paper in state.representative_papers:
-            linked = {c.citing_paper_id for c in state.candidate_citations if c.cited_paper_id == paper.paper_id}
-            missing = selection.min_documents_per_paper - len(downloaded & linked)
-            if missing > 0:
-                deficits[paper.paper_id] = missing
-        if len(downloaded) < selection.min_documents:
-            deficits["total"] = selection.min_documents - len(downloaded)
-        return deficits
+        return self._coverage_report(state)["deficits"]
 
     def _validate(self, raw: Any, state: ResearchState, step: int) -> Decision:
         if not isinstance(raw, dict):
@@ -809,6 +820,7 @@ class Controller:
             # 还没收集候选引用，允许因为“找不到作者/代表作”提前结束。
             return False
         selection = self.config.run.selection
+        report = self._coverage_report(state)
         doc_papers = {doc.paper_id for doc in state.documents}
         docs_per_paper = {
             paper.paper_id: len({cite.citing_paper_id for cite in state.candidate_citations
@@ -822,14 +834,10 @@ class Controller:
                    for item in state.evidence)
         }
         cited_with_evidence.discard(None)
-        enough_papers = len(cited_with_evidence) >= min(2, len(state.representative_papers))
-        every_paper_covered = all(
-            docs_per_paper.get(paper.paper_id, 0) >= selection.min_documents_per_paper
-            for paper in state.representative_papers
+        enough_papers = report["totals"]["papers_with_verified_evidence"] >= min(
+            2, len(state.representative_papers)
         )
-        enough = (
-            len(state.documents) >= selection.min_documents and every_paper_covered and enough_papers
-        )
+        enough = report["status"] == "met" and enough_papers
         per_paper_cap = min(selection.fulltext_per_paper_cap, selection.fulltext_checks_per_paper)
         exhausted_citing = {
             gap.target_id
@@ -852,7 +860,7 @@ class Controller:
         ]
         if self.config.agent.strict_llm and (state.pending_pairs() or any(not e.reason for e in state.evidence)):
             return True
-        exhausted = not unattempted and not state.pending_pairs()
+        exhausted = report["status"] == "unreachable" or (not unattempted and not state.pending_pairs())
         return not (enough or exhausted)
 
     def _apply(self, state: ResearchState, decision: Decision, result: ToolResult) -> bool:
@@ -893,6 +901,13 @@ class Controller:
                 self._extend(getattr(state, field_name), data[field_name], model, id_attr)
 
         updated = self._apply_updates(state, data.get("updates") or [])
+        revision = data.get("revision")
+        if isinstance(revision, dict):
+            from ..research.replanning import apply_revision
+
+            summary = apply_revision(state, revision, self.config)
+            data["revision_summary"] = summary
+            updated = True
 
         next_stage = data.get("next_stage")
         if next_stage:

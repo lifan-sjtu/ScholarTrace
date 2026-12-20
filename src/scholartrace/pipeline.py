@@ -35,6 +35,10 @@ _COLLECTIONS: tuple[tuple[str, str, type[BaseModel]], ...] = (
     ("scholar_verification.json", "verifications", ScholarVerification),
     ("gaps.json", "gaps", EvidenceGap),
     ("claims.json", "claims", Claim),
+    ("archived_papers.json", "archived_papers", Paper),
+    ("archived_citations.json", "archived_citations", Citation),
+    ("archived_documents.json", "archived_documents", Document),
+    ("archived_evidence.json", "archived_evidence", Evidence),
 )
 
 
@@ -59,6 +63,10 @@ def load_state(store: RunStore) -> ResearchState | None:
         payload[field_name] = [model.model_validate(item) for item in items]
     if not found:
         return None
+    if store.exists("revision_history.json"):
+        payload["revision_history"] = store.read_json("revision_history.json") or []
+    if store.exists("rejected_replacements.json"):
+        payload["rejected_replacements"] = store.read_json("rejected_replacements.json") or []
 
     state = ResearchState.model_validate(payload)
     state.stage = _infer_stage(state)

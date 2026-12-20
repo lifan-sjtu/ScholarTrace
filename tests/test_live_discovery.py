@@ -440,7 +440,9 @@ def test_total_coverage_cannot_mask_undercovered_paper():
     assert not context["finish_allowed"]
     assert context["coverage_deficits"] == {"openalex:W2": 2}
     assert "禁止 finish" in build_decision_user_prompt(context, actions)
-    state.documents.extend(Document(document_id=f"d{i}", paper_id=f"s2:{i}") for i in (25, 26))
+    state.documents.extend(
+        Document(document_id=f"d{i}", paper_id=f"s2:{i}", parse_status="parsed") for i in (25, 26)
+    )
     assert ctrl._coverage_deficits(state) == {}
 
 

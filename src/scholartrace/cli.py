@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -56,17 +56,32 @@ def build_run_id() -> str:
 
 
 def _git_commit() -> str | None:
+    """读取仓库 HEAD；直接解析 .git，避免受限环境下创建子进程管道失败。"""
+
+    root = Path(__file__).resolve().parents[2]
+    git_dir = root / ".git"
     try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.SubprocessError):
+        if git_dir.is_file():
+            text = git_dir.read_text(encoding="utf-8").strip()
+            if text.startswith("gitdir:"):
+                git_dir = (root / text.split(":", 1)[1].strip()).resolve()
+        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        if head.startswith("ref:"):
+            ref = head.split(":", 1)[1].strip()
+            ref_file = git_dir / ref
+            if ref_file.is_file():
+                sha = ref_file.read_text(encoding="utf-8").strip()
+                return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+            packed = git_dir / "packed-refs"
+            if packed.is_file():
+                for line in packed.read_text(encoding="utf-8").splitlines():
+                    parts = line.split()
+                    if len(parts) == 2 and parts[1] == ref and re.fullmatch(r"[0-9a-f]{40}", parts[0]):
+                        return parts[0]
+            return None
+        return head if re.fullmatch(r"[0-9a-f]{40}", head) else None
+    except OSError:
         return None
-    sha = completed.stdout.strip()
-    return sha if completed.returncode == 0 and sha else None
 
 
 def write_input_yaml(path: Path, config: Config) -> None:
@@ -90,17 +105,33 @@ def _citing_titles(store: RunStore) -> dict[str, str]:
     return titles
 
 
-def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest) -> None:
+def _write_outputs(
+    store: RunStore,
+    state: ResearchState,
+    manifest: RunManifest,
+    selection=None,
+) -> None:
     """把控制器状态完整落盘，并生成报告；供 agent 运行与 resume 共用。"""
 
     from .reporting.report import build_coverage, stop_reason_summary
     from .research.synthesis import ensure_claims, team_audit
 
+    if not manifest.git_commit:
+        manifest.git_commit = _git_commit()
+    stop = state.stop_reason or ""
     if not state.authors or not state.representative_papers or not state.candidate_citations:
         manifest.status = "failed"
-        state.stop_reason = f"insufficient_input: {state.stop_reason or 'empty discovery'}"
-    elif not any(e.verification_status == "verified" for e in state.evidence) or (state.stop_reason or "").startswith(
-        ("stagnation", "no_progress", "llm_error", "budget_exhausted", "invalid_model_output")
+        state.stop_reason = f"insufficient_input: {stop or 'empty discovery'}"
+    elif stop.startswith(("stagnation", "no_progress", "llm_error", "invalid_model_output")):
+        manifest.status = "failed"
+    elif stop.startswith("budget_exhausted"):
+        manifest.status = "budget_exhausted"
+    elif stop.startswith("provider_unavailable"):
+        manifest.status = "provider_unavailable"
+    elif not any(e.verification_status == "verified" for e in state.evidence) and manifest.status not in (
+        "partial_completed",
+        "coverage_infeasible",
+        "provider_unavailable",
     ):
         manifest.status = "failed"
     state.stop_reason = stop_reason_summary(state, state.stop_reason)
@@ -121,12 +152,47 @@ def _write_outputs(store: RunStore, state: ResearchState, manifest: RunManifest)
     )
     store.write_json("gaps.json", [item.model_dump(mode="json") for item in state.gaps])
     store.write_json("claims.json", [item.model_dump(mode="json") for item in state.claims])
-    coverage = build_coverage(state)
+    # 重规划归档只增不删；单独落盘，报告与后续 resume 都能区分活跃/历史结果。
+    store.write_json(
+        "archived_papers.json", [item.model_dump(mode="json") for item in state.archived_papers]
+    )
+    store.write_json(
+        "archived_citations.json", [item.model_dump(mode="json") for item in state.archived_citations]
+    )
+    store.write_json(
+        "archived_documents.json", [item.model_dump(mode="json") for item in state.archived_documents]
+    )
+    store.write_json(
+        "archived_evidence.json", [item.model_dump(mode="json") for item in state.archived_evidence]
+    )
+    store.write_json("revision_history.json", state.revision_history)
+    store.write_json("rejected_replacements.json", state.rejected_replacements)
+    coverage = build_coverage(state, selection)
     store.write_json("coverage.json", coverage.model_dump(mode="json"))
     store.write_json("team_audit.json", team_audit(state))
+    scope = None
+    if selection is not None and state.authors:
+        author = state.authors[0]
+        scope = {
+            "目标学者": f"{author.name}（{author.author_id}）",
+            "代表作数量": f"{len(state.representative_papers)}（配置上限 {selection.representative_papers}）",
+            "每篇候选引用上限": selection.candidates_per_paper,
+            "每篇全文核查上限": selection.fulltext_checks_per_paper,
+            "候选排序策略": selection.candidate_strategy,
+            "覆盖要求": f"全文合计≥{selection.min_documents}，每篇≥{selection.min_documents_per_paper}",
+            "可行性预探测": "开启" if selection.feasibility.enabled else "关闭",
+            "受控重规划": (
+                f"开启（最多 {selection.replanning.max_revisions} 次）"
+                if selection.replanning.enabled
+                else "关闭"
+            ),
+            "规划模式": manifest.planning_mode or "未记录",
+            "分类模式": (manifest.classification or {}).get("mode", "未记录"),
+            "模型": manifest.model or "未记录",
+        }
     html = render_report(
         state,
-        scope=None,
+        scope=scope,
         documents_by_id={document.document_id: document for document in state.documents},
         citations_by_id={citation.citation_id: citation for citation in state.candidate_citations},
         citing_titles=_citing_titles(store),
@@ -182,14 +248,33 @@ def _apply_overrides(config: Config, args: argparse.Namespace) -> None:
 
 def _finish_research(store, state, manifest, controller):
     config = controller.config
+    stop = getattr(state, "stop_reason", None) or ""
     manifest.status = "completed"
     if config.agent.strict_llm:
         missing = controller._coverage_deficits(state)
-        if missing or len(state.representative_papers) < config.run.selection.representative_papers:
-            manifest.status = "failed"
-            state.stop_reason = f"insufficient_coverage: {missing}; {state.stop_reason}"
-    manifest.stop_reason = state.stop_reason
-    _write_outputs(store, state, manifest)
+        report = controller._coverage_report(state) if hasattr(controller, "_coverage_report") else None
+        required = config.run.selection.representative_papers
+        representatives = getattr(state, "representative_papers", [])
+        if not missing and len(representatives) >= required:
+            manifest.status = "completed"
+        elif stop.startswith("budget_exhausted"):
+            manifest.status = "budget_exhausted"
+        elif stop.startswith("provider_unavailable"):
+            manifest.status = "provider_unavailable"
+        elif report is not None and report["status"] == "unreachable":
+            manifest.status = "coverage_infeasible"
+        elif (
+            report is not None
+            and config.run.selection.replanning.allow_partial_completion
+            and report["totals"]["evidence_verified"] > 0
+        ):
+            manifest.status = "partial_completed"
+        else:
+            manifest.status = "coverage_infeasible"
+        if manifest.status != "completed":
+            state.stop_reason = f"insufficient_coverage: {missing}; {stop}" if missing else stop
+    manifest.stop_reason = getattr(state, "stop_reason", None)
+    _write_outputs(store, state, manifest, getattr(config.run, "selection", None))
 
 
 def run_research(args: argparse.Namespace) -> int:
@@ -324,7 +409,7 @@ def resume_run(args: argparse.Namespace) -> int:
     if manifest_obj.status == "completed":
         context = build_context(config, store=store)
         try:
-            _write_outputs(store, state, manifest_obj)
+            _write_outputs(store, state, manifest_obj, config.run.selection)
         finally:
             context.close()
         print(f"[ScholarTrace] 运行 {args.run_id} 已完成（{manifest_obj.stop_reason or state.stop_reason or 'ok'}），已重新落盘报告")

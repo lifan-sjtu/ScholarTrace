@@ -44,6 +44,13 @@ class ResearchState(BaseModel):
     stop_reason: str | None = None
     # 续跑时保留上一次停止原因，避免“静默重置”。
     previous_stop_reason: str | None = None
+    # 选篇修订：归档被移除的代表作及其引用/证据，永不清空历史。
+    archived_papers: list[Paper] = Field(default_factory=list)
+    archived_citations: list[Citation] = Field(default_factory=list)
+    archived_documents: list[Document] = Field(default_factory=list)
+    archived_evidence: list[Evidence] = Field(default_factory=list)
+    rejected_replacements: list[str] = Field(default_factory=list)
+    revision_history: list[dict[str, Any]] = Field(default_factory=list)
 
     def open_gaps(self) -> list[EvidenceGap]:
         return [gap for gap in self.gaps if gap.status == GapStatus.OPEN]

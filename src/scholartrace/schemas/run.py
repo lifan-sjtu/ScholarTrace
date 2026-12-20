@@ -15,7 +15,18 @@ class RunManifest(SchemaBase):
     # 配置文件的 sha256，便于复现“同配置同结果”。
     config_digest: str | None = None
     git_commit: str | None = None
-    status: Literal["running", "completed", "failed"] = "running"
+    # running：运行中；completed：全部目标达成；partial_completed：保留部分结果但未达全部覆盖；
+    # coverage_infeasible：程序判定覆盖不可达；budget_exhausted：预算耗尽；
+    # provider_unavailable：关键数据源不可用；failed：其他失败。
+    status: Literal[
+        "running",
+        "completed",
+        "partial_completed",
+        "coverage_infeasible",
+        "budget_exhausted",
+        "provider_unavailable",
+        "failed",
+    ] = "running"
     stop_reason: str | None = None
     # 续跑语义：记录从哪个 run 恢复，以及上一次为什么停止。
     resumed_from: str | None = None

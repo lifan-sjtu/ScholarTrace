@@ -80,7 +80,7 @@ def test_strict_incomplete_scope_cannot_be_completed(monkeypatch):
     manifest = SimpleNamespace()
     monkeypatch.setattr(cli, "_write_outputs", lambda *args: None)
     cli._finish_research(None, state, manifest, ctrl)
-    assert manifest.status == "failed" and "p1" in manifest.stop_reason
+    assert manifest.status == "coverage_infeasible" and "p1" in manifest.stop_reason
 
 
 def test_rejected_download_prompt_repeats_hard_budget():

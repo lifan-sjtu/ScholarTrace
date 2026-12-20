@@ -37,11 +37,12 @@ from ..research.fulltext import (
     extract_pages,
     find_mentions,
     open_access_pdf,
+    pdf_title_conflict,
 )
 from ..research.grobid import GROBID_URL, extract_references, match_target, parse_pdf
 from ..research.guards import GuardSwitches, apply_guards
 from ..research.identity import verify_scholar
-from ..research.representatives import select_representatives
+from ..research.representatives import paper_from_openalex, select_representatives
 from ..schemas import (
     Citation,
     CitationType,
@@ -141,63 +142,60 @@ def _s2_context_evidence(ctx: ToolContext, state: Any, citing_paper_id: str) -> 
 
     这些证据没有全文页码，只能标 ``insufficient``，不能进入正向结论；
     但能提高覆盖统计，并让分类器看到“引用论文在哪句话里提到了代表作”。
+    同一篇引用论文可能同时引用多篇代表作，必须逐条引用关系处理。
     """
 
     s2 = getattr(ctx, "semantic_scholar", None)
     if s2 is None:
         return []
-    cite = next(
-        (item for item in state.candidate_citations if item.citing_paper_id == citing_paper_id),
-        None,
-    )
-    if cite is None:
-        return []
-    target = next(
-        (item for item in state.representative_papers if item.paper_id == cite.cited_paper_id),
-        None,
-    )
-    if target is None or not target.doi:
-        return []
-    if target.paper_id not in ctx.s2_contexts:
-        try:
-            ctx.s2_contexts[target.paper_id] = s2.paper_citation_contexts(
-                paper_key(target), limit=100
-            )
-        except Exception:  # noqa: BLE001 - S2 限流/网络失败不应阻断主流程
-            ctx.s2_contexts[target.paper_id] = []
+    existing = {(item.citation_id, item.quote) for item in state.evidence}
+    results: list[dict[str, Any]] = []
+    cites = [item for item in state.candidate_citations if item.citing_paper_id == citing_paper_id]
     work = ctx.works.get(citing_paper_id) or {}
     doi = str(work.get("doi") or "").lower()
     title = str(work.get("title") or "").lower()
-    for entry in ctx.s2_contexts[target.paper_id]:
-        citing = entry.get("citingPaper") or {}
-        external = citing.get("externalIds") or {}
-        citing_doi = str(external.get("DOI") or "").lower()
-        citing_title = str(citing.get("title") or "").lower()
-        if (citing_doi == doi if doi and citing_doi else bool(title and title == citing_title)):
-            items: list[dict[str, Any]] = []
+    for cite in cites:
+        target = next(
+            (item for item in state.representative_papers if item.paper_id == cite.cited_paper_id),
+            None,
+        )
+        if target is None:
+            continue
+        if target.paper_id not in ctx.s2_contexts:
+            try:
+                ctx.s2_contexts[target.paper_id] = s2.paper_citation_contexts(
+                    paper_key(target), limit=100
+                )
+            except Exception:  # noqa: BLE001 - S2 限流/网络失败不应阻断主流程
+                ctx.s2_contexts[target.paper_id] = []
+        for entry in ctx.s2_contexts[target.paper_id]:
+            citing = entry.get("citingPaper") or {}
+            external = citing.get("externalIds") or {}
+            citing_doi = str(external.get("DOI") or "").lower()
+            citing_title = str(citing.get("title") or "").lower()
+            if not (citing_doi == doi if doi and citing_doi else bool(title and title == citing_title)):
+                continue
             for item in (entry.get("contextsWithIntent") or [])[:3]:
                 text = str(item.get("context") or "").strip()
-                if len(text) < 20:
+                if len(text) < 20 or (cite.citation_id, text) in existing:
                     continue
                 ctx.evidence_seq = max(
                     ctx.evidence_seq,
-                    _max_seq("ev-", [item.evidence_id for item in state.evidence]),
+                    _max_seq("ev-", [item.evidence_id for item in state.evidence] + [row["evidence_id"] for row in results]),
                 )
                 ctx.evidence_seq += 1
-                items.append(
-                    Evidence(
-                        evidence_id=f"ev-{ctx.evidence_seq:04d}",
-                        citation_id=cite.citation_id,
-                        document_id=None,
-                        quote=text,
-                        offsets=(0, len(text)),
-                        verification_status=VerificationStatus.INSUFFICIENT,
-                        reason=None,
-                    ).model_dump(mode="json")
-                )
-            return items
-    return []
-
+                evidence = Evidence(
+                    evidence_id=f"ev-{ctx.evidence_seq:04d}",
+                    citation_id=cite.citation_id,
+                    document_id=None,
+                    quote=text,
+                    offsets=(0, len(text)),
+                    verification_status=VerificationStatus.INSUFFICIENT,
+                    reason=None,
+                ).model_dump(mode="json")
+                results.append(evidence)
+                existing.add((cite.citation_id, text))
+    return results
 
 def _paper_title(paper_id: str, state: Any, ctx: ToolContext) -> tuple[str | None, list[str], int | None]:
     for paper in state.representative_papers:
@@ -681,6 +679,169 @@ class SelectPapersTool(SearchPublicationsTool):
         return ToolResult(tool=self.spec.name, ok=True, data=data)
 
 
+class ReviseSelectionTool(SearchPublicationsTool):
+    spec = ToolSpec(
+        name="revise_selection",
+        description=(
+            "仅当某篇代表作的全文覆盖被证明不可达时，按可审计理由将其替换为"
+            "同一作者的候选作品；旧代表作、引用、文档和证据只归档不删除。"
+        ),
+        input_schema=_schema(
+            {
+                "remove_paper_id": {"type": "string"},
+                "replacement_paper_id": {"type": "string"},
+                "reason": {"type": "string"},
+                "observation_ids": {"type": "array", "items": {"type": "string"}},
+            },
+            ["remove_paper_id", "replacement_paper_id", "reason"],
+        ),
+        stages=(
+            WorkflowStage.REPRESENTATIVE_SELECTION,
+            WorkflowStage.FULLTEXT_ACQUISITION,
+            WorkflowStage.CITATION_ANALYSIS,
+        ),
+        search=True,
+    )
+
+    def _run(self, arguments: dict[str, Any], state: Any) -> ToolResult:
+        from ..research.coverage import analyze_coverage, normalize_id
+        from ..research.feasibility import probe_papers
+
+        ctx = self.context
+        selection = ctx.config.run.selection
+        settings = selection.replanning
+        if not settings.enabled:
+            return ToolResult(tool=self.spec.name, ok=False, error="配置未启用代表作重规划")
+        if len(getattr(state, "revision_history", [])) >= settings.max_revisions:
+            return ToolResult(
+                tool=self.spec.name,
+                ok=False,
+                error=f"已达到最大代表作修订次数 {settings.max_revisions}",
+            )
+        remove_id = normalize_id(str(arguments["remove_paper_id"]))
+        replacement_arg = str(arguments["replacement_paper_id"])
+        replacement_id = normalize_id(replacement_arg)
+        reason = str(arguments.get("reason") or "").strip()
+        if not reason:
+            return ToolResult(tool=self.spec.name, ok=False, error="替换代表作必须给出可审计理由")
+        removed = next(
+            (item for item in state.representative_papers if normalize_id(item.paper_id) == remove_id),
+            None,
+        )
+        if removed is None:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"待移除代表作不在活跃代表集中：{remove_id}")
+        report = analyze_coverage(state, ctx.config)
+        if not report["deficits"].get(remove_id):
+            return ToolResult(
+                tool=self.spec.name,
+                ok=False,
+                error="只能替换存在全文覆盖缺额的代表作；不得根据证据正面/负面倾向换篇",
+            )
+        rejected = {normalize_id(item) for item in getattr(state, "rejected_replacements", [])}
+        if replacement_id in rejected:
+            return ToolResult(tool=self.spec.name, ok=False, error=f"替换对象此前已被拒绝：{replacement_id}")
+        if any(normalize_id(item.paper_id) == replacement_id for item in state.representative_papers):
+            return ToolResult(tool=self.spec.name, ok=False, error=f"替换对象已是活跃代表作：{replacement_id}")
+        if any(
+            normalize_id(item.paper_id) == replacement_id for item in getattr(state, "archived_papers", [])
+        ):
+            return ToolResult(tool=self.spec.name, ok=False, error=f"替换对象已被归档：{replacement_id}")
+
+        author = state.authors[0] if state.authors else None
+        if author is None:
+            return ToolResult(tool=self.spec.name, ok=False, error="尚未核验目标作者")
+        author_id = author.author_id
+        works = self._load_works(author_id, state)
+        target_key = author_id.split(":", 1)[-1]
+        work = None
+        for item in works:
+            if f"openalex:{short_id(str(item.get('id') or ''))}" != replacement_id:
+                continue
+            if (item.get("publication_year") or 0) not in range(
+                ctx.config.run.time_range.start_year, ctx.config.run.time_range.end_year + 1
+            ):
+                continue
+            if not any(
+                short_id(str((a.get("author") or {}).get("id") or "")) == target_key
+                for a in item.get("authorships") or []
+            ):
+                continue
+            work = item
+            break
+        if work is None:
+            return ToolResult(
+                tool=self.spec.name,
+                ok=False,
+                error=f"替换对象不属于目标作者、超出时间窗或不在已核验作品池：{replacement_id}",
+            )
+        replacement = paper_from_openalex(work, author_id=author_id)
+        if not replacement.title or replacement.year is None:
+            return ToolResult(tool=self.spec.name, ok=False, error="替换对象缺少标题或年份")
+
+        eligible, stats = probe_papers(ctx, [replacement], selection, target=1)
+        row = stats.get(replacement.paper_id, {})
+        if not eligible:
+            return ToolResult(
+                tool=self.spec.name,
+                ok=False,
+                error=(
+                    f"替换对象全文供给不可行：{row.get('feasibility_status', 'unknown')}；"
+                    f"{row.get('reason') or row.get('error') or '未达到覆盖可达性门槛'}"
+                ),
+            )
+
+        batch = collect_candidate_citations(
+            [replacement],
+            config=ctx.config,
+            openalex=ctx.openalex,
+            semantic_scholar=(
+                ctx.semantic_scholar if "semantic_scholar" in ctx.config.run.sources else None
+            ),
+            per_paper_limit=selection.candidates_per_paper,
+            resolved_author=author,
+            live_edges=getattr(ctx, "live_edges", None),
+        )
+        if not batch.citations:
+            return ToolResult(tool=self.spec.name, ok=False, error="替换对象没有可用引用候选")
+        for item in batch.citing_works:
+            ctx.works[str(item["paper_id"])] = item
+        if ctx.store is not None:
+            recall = ctx.store.read_json("recall.json") if ctx.store.exists("recall.json") else {}
+            ctx.store.write_json("recall.json", {**recall, **batch.stats})
+            existing = (
+                ctx.store.read_json("citing_works.json") if ctx.store.exists("citing_works.json") else []
+            )
+            merged = {str(item.get("paper_id")): item for item in existing if item.get("paper_id")}
+            merged.update(
+                {str(item.get("paper_id")): item for item in batch.citing_works if item.get("paper_id")}
+            )
+            ctx.store.write_json("citing_works.json", list(merged.values()))
+        citation_ids = []
+        for item in batch.citations:
+            citation_ids.append(item.citation_id)
+        revision = {
+            "remove_paper_id": removed.paper_id,
+            "replacement": replacement.model_dump(mode="json"),
+            "citations": [item.model_dump(mode="json") for item in batch.citations],
+            "reason": reason,
+            "observation_ids": [str(item) for item in arguments.get("observation_ids") or []],
+        }
+        return ToolResult(
+            tool=self.spec.name,
+            ok=True,
+            data={
+                "revision": revision,
+                "message": (
+                    f"将 {removed.paper_id} 替换为 {replacement.paper_id}："
+                    f"新增候选引用 {len(citation_ids)} 条，旧代表作及其中间产物将归档"
+                ),
+                "coverage_before": report["deficits"],
+                "feasibility": row,
+                "next_stage": WorkflowStage.CITATION_ANALYSIS.value,
+            },
+        )
+
+
 class CollectCitationsTool(_Tool):
     spec = ToolSpec(
         name="collect_citations",
@@ -791,19 +952,6 @@ class CollectCitationsTool(_Tool):
         if not remaining:
             data["next_stage"] = WorkflowStage.FULLTEXT_ACQUISITION.value
         return ToolResult(tool=self.spec.name, ok=True, data=data)
-
-
-def pdf_title_conflict(title: str, first_page: str) -> bool:
-    """Flag major mismatches only. Shared title words allow preprint title variants."""
-    import unicodedata
-
-    def words(text):
-        text = unicodedata.normalize("NFKC", text).lower()
-        return set(re.findall(r"[a-z]{4,}", re.sub(r"(?<=[a-z])-\s+(?=[a-z])", "", text)))
-
-    expected = words(title)
-    opening = words(first_page[:1300])
-    return len(expected) >= 5 and len(opening) >= 30 and len(expected & opening) * 2 < len(expected)
 
 
 class FindOpenVersionTool(_Tool):
@@ -2114,6 +2262,7 @@ def default_registry(context: ToolContext | None = None) -> ToolRegistry:
         VerifyAuthorTool(context),
         SearchPublicationsTool(context),
         SelectPapersTool(context),
+        ReviseSelectionTool(context),
         CollectCitationsTool(context),
         FindOpenVersionTool(context),
         MatchReferenceTool(context),

@@ -53,6 +53,26 @@
 <p class="empty">未记录筛选范围。</p>
 {% endif %}
 
+{% if state.revision_history %}
+<h3>代表作修订记录</h3>
+<p class="meta">下列修订只调整活跃代表作；被移除的论文、引用、文档和证据保存在归档中，不计入当前覆盖与结论。</p>
+<table>
+  <thead><tr><th>时间</th><th>移除</th><th>替换为</th><th>原因</th></tr></thead>
+  <tbody>
+  {% for rev in state.revision_history %}
+    <tr>
+      <td>{{ rev.at }}</td>
+      <td>{{ rev.removed_paper_id }}</td>
+      <td>{{ rev.replacement_paper_id }}</td>
+      <td>{{ rev.reason }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% elif state.archived_papers %}
+<p class="meta">当前运行包含已归档代表作：{{ state.archived_papers|length }} 篇（不计入当前覆盖与结论）。</p>
+{% endif %}
+
 <h3>署名核对与方法采用</h3>
 <table>
   <thead><tr><th>署名关系</th><th>候选关系</th><th>有正文证据的关系</th><th>确认采用的论文数</th><th>采用证据</th></tr></thead>
