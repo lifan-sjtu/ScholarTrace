@@ -58,6 +58,7 @@ class ReplanningSettings(_Model):
 
 
 class SelectionWeights(_Model):
+    direction: int = Field(default=0, ge=0, le=100)
     citations: int = Field(ge=0, le=100)
     supply: int = Field(ge=0, le=100)
     linked: int = Field(ge=0, le=100)

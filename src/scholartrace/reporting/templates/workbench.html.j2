@@ -70,7 +70,12 @@ nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}
 
 <fieldset><legend><b>01</b> 目标学者 <small>必填</small></legend>
 <select name="profile" aria-label="研究对象"><option value="autonomous">自主选篇 · 王瑞</option><option value="course">课程样例 · 王瑞</option><option value="custom">自定义学者</option></select>
-<div id="auto">王瑞　Rui Wang · 上海交通大学<br><small>OpenAlex A5100431149　·　逐篇核对 NICT 与交大任职年份</small></div>
+<div id="auto"><strong>王瑞　Rui Wang</strong>　上海交通大学计算机学院<br>
+2013 年　在日本信息通信研究机构（NICT）实习<br>
+2016–2020 年　在日本 NICT 任研究员<br>
+2021 年至今　在上海交通大学任教，现为长聘教轨副教授<br>
+<small>研究方向包括自然语言处理与机器翻译。按论文发表年份核对署名单位。</small><br>
+<small><a target="_blank" rel="noopener" href="https://www.cs.sjtu.edu.cn/jiaoshiml/wangrui.html">交大教师主页</a>　<a href="https://openalex.org/A5100431149" target="_blank" rel="noopener">OpenAlex A5100431149</a></small></div>
 <div id="sample">上海交通大学 · Rui Wang<br><small>R-GAT 与 SG-Net · 在线核验署名</small></div>
 <div id="custom" hidden><div class="grid" style="margin-top:14px">
 <label>学者姓名 *<input name="name" maxlength="100" placeholder="中文或英文姓名"></label>
@@ -93,13 +98,15 @@ nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}
 <label>候选引用筛选<select name="strategy"><option value="mixed">分层召回 · 相关性、被引、年份</option><option value="cited">按被引量降序</option></select></label>
 <label>每篇最少全文<input name="minimum" type="number" min="1" max="30" value="12" required></label>
 <label>每篇最多全文<input name="cap" type="number" min="1" max="30" value="18" required></label>
+<label class="wide">研究方向或重点问题（选填）<textarea name="focus" rows="2" maxlength="300" placeholder="例如，机器翻译中的领域适应"></textarea></label>
 <div class="wide weights" id="weights"><strong>代表作排序权重</strong>
 <div class="grid">
 <label>被引量（对数）<output></output><input type="range" name="w_citations" value="25" min="0" max="100"></label>
 <label>有效全文数<output></output><input type="range" name="w_supply" value="25" min="0" max="100"></label>
 <label>正文定位线索<output></output><input type="range" name="w_linked" value="20" min="0" max="100"></label>
 <label>方法采用线索<output></output><input type="range" name="w_method" value="30" min="0" max="100"></label>
-</div><button type="button" id="resetWeights">恢复默认</button>
+<label class="wide">研究方向匹配度<output></output><input type="range" name="w_direction" value="25" min="0" max="100"></label>
+<small class="wide" id="directionHint"></small></div><button type="button" id="resetWeights">恢复默认</button>
 <small>按比例自动归一化，模型结合得分和方向偏好选篇。身份与全文门槛始终生效。入围数刚好等于所选篇数时，只影响排序。</small></div>
 </div></fieldset>
 <fieldset><legend><b>03</b> 调用预算 <small>必填</small></legend><div class="grid three">
@@ -107,8 +114,8 @@ nav{height:auto;padding:12px 0;flex-wrap:wrap}#tabs{gap:16px;order:3;width:100%}
 <label>检索工具调用上限<input name="searches" type="number" min="1" max="5000" value="3000" required></label>
 <label>Agent 步数上限<input name="steps" type="number" min="1" max="5000" value="1000" required></label>
 </div><small>每次检索工具调用可包含多个网络请求。试跑不消耗模型额度。</small></fieldset>
-<fieldset><legend><b>04</b> 关注方向或重点问题 <small>选填</small></legend>
-<label>调研重点<textarea name="focus" rows="3" maxlength="300" placeholder="例如，优先调查机器翻译方法在其他语言或任务中的采用与扩展。"></textarea></label>
+<fieldset><legend><b>04</b> 重要引用者核查 <small>自动</small></legend>
+
 <small>无需提供关注引用者名单。系统会从后续论文署名中寻找重要引用者，核对奖项、院士或 Fellow 等线索。资料不足时保留待核状态。</small></fieldset></div>
 <div class="summary"><div class="blueprint"><small>调查方案　/　实时预览</small><strong id="who"></strong>
 <svg viewBox="0 0 280 86" aria-label="从学者到代表作再到引用论文的示意图" role="img" id="map"></svg>
@@ -134,14 +141,17 @@ function tab(history){
  if(history)refresh()
 }
 el('newTab').onclick=()=>tab(false);el('historyTab').onclick=()=>tab(true)
-const sliders=[...document.querySelectorAll('#weights input')]
+const sliders=[...document.querySelectorAll('#weights input[type=range]')]
 el('resetWeights').onclick=()=>{for(const s of sliders)s.value=s.defaultValue;preview()}
 function preview(){
- const fixed=f.profile.value==='course',sum=sliders.reduce((a,s)=>a+Number(s.value),0)
+ const fixed=f.profile.value==='course',focus=f.elements.namedItem('focus').value.trim()
+ const active=s=>s.name!=='w_direction'||!!focus
+ const sum=sliders.reduce((a,s)=>a+(active(s)?Number(s.value):0),0)
+ el('directionHint').textContent=focus?'模型按题名判断方向相关性，方向权重大于零时额外调用一次。':'填写研究方向后可调，留空不参与评分。'
  el('weights').hidden=fixed
  for(const s of sliders){
-   s.disabled=fixed
-   s.previousElementSibling.textContent=sum?(100*s.value/sum).toFixed(1)+'%':'0%'
+   s.disabled=fixed||!active(s)
+   s.previousElementSibling.textContent=sum&&active(s)?(100*s.value/sum).toFixed(1)+'%':'0%'
  }
  sliders[0].setCustomValidity(fixed||sum?'':'请至少设置一项非零权重')
  const n=Number(f.papers.value),low=Number(f.minimum.value),cap=Number(f.cap.value)

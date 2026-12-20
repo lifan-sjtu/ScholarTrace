@@ -206,7 +206,7 @@ def _write_outputs(
             if ranking:
                 w = ranking["weights"]
                 scope["选篇权重"] = (f"被引量 {w['citations']} / 有效全文 {w['supply']} / "
-                                 f"正文定位 {w['linked']} / 方法线索 {w['method']}")
+                                 f"正文定位 {w['linked']} / 方法线索 {w['method']} / 方向 {w.get('direction', 0)}")
                 if ranking["all_required"]:
                     scope["选篇限制"] = "入围篇数等于所需篇数，权重仅影响排序。"
             decision = record.get("decision", {})

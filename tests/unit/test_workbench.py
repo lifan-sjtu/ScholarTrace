@@ -129,3 +129,19 @@ def test_weighted_count_and_order(tmp_path):
     for override in [dict(papers=0), dict(papers=21), dict(w_method=0), dict(w_method=101)]:
         with pytest.raises(ValueError):
             configure({**data, **override}, tmp_path)
+
+
+def test_direction_ranking(tmp_path):
+    from scholartrace.research.live_selection import direction_scores, weighted_scores
+
+    job = dict(DATA, profile="autonomous", w_method=25, w_citations=25, w_supply=25, w_linked=25, w_direction=50)
+    assert configure(job, tmp_path).run.selection.weights.direction == 0
+    cfg = configure(dict(job, focus="机器翻译"), tmp_path)
+    weights = cfg.run.selection.weights.model_dump()
+    assert weights["direction"] == 50
+    llm = SimpleNamespace(complete_json=lambda **kwargs: {"a": 90, "b": 10, "c": 101, "d": True})
+    values = direction_scores(llm, "机器翻译", [["a", "Translation"], ["b", "Vision"]])
+    assert values == {"a": 90, "b": 10}
+    papers = [SimpleNamespace(paper_id=i, citation_count=3) for i in "abc"]
+    rank = weighted_scores(papers, {}, weights, values)
+    assert rank["a"]["score"] > rank["c"]["score"] > rank["b"]["score"]
