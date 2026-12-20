@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -24,6 +25,7 @@ class PaperFeasibility(BaseModel):
     open_fulltext_candidates: int = 0
     probe_attempts: int = 0
     valid_documents: int = 0
+    quality: dict = Field(default_factory=dict)
     provider_errors: list[str] = Field(default_factory=list)
     estimated_download_rate: float | None = None
     feasibility_status: str = "unknown"
@@ -33,7 +35,7 @@ class PaperFeasibility(BaseModel):
 
 def _citing_id(edge: dict) -> str:
     citing = edge.get("citingPaper") or {}
-    return str(citing.get("paperId") or citing.get("externalIds", {}).get("DOI") or citing.get("title") or "")
+    return str(citing.get("paperId") or (citing.get("externalIds") or {}).get("DOI") or citing.get("title") or "")
 
 
 def _urls(citing: dict) -> list[str]:
@@ -42,6 +44,8 @@ def _urls(citing: dict) -> list[str]:
     if oa.get("url"):
         urls.append(str(oa["url"]))
     ids = citing.get("externalIds") or {}
+    if ids.get("ACL"):
+        urls.append(f"https://aclanthology.org/{ids['ACL']}.pdf")
     arxiv = str(ids.get("ArXiv") or "")
     if arxiv:
         urls.append(f"https://arxiv.org/pdf/{arxiv}")
@@ -64,7 +68,30 @@ def open_citing_ids(edges: list[dict] | None) -> set[str]:
     return result
 
 
-def _probe_one(ctx, paper_id: str, citing_id: str, url: str, title: str) -> tuple[bool, str, str]:
+def inspect_body(paper, pages):
+    from ..tools.builtin import _marker_mentions, _match_reference_entry
+    from .fulltext import PageText, citation_needles, find_mentions
+
+    surname = paper.authors[0].name.split()[-1] if paper.authors else None
+    ref = _match_reference_entry(pages, paper.title, surname, paper.year, paper.doi)
+    body = []
+    for page in pages:
+        part = re.split(r"(?i)\b(?:references|bibliography)\b", page.text, maxsplit=1)
+        body.append(PageText(page.page, part[0]))
+        if len(part) > 1:
+            break
+    needles = citation_needles(paper.title, first_author_surname=surname, year=paper.year)
+    hits = find_mentions(body, needles)
+    if ref:
+        hits.extend(_marker_mentions(body, ref["marker"]))
+    method = any(re.search(r"\b(?:use[ds]?|adopt\w*|extend\w*|implement\w*|follow\w*|build on|experiment\w*)\b",
+                           m.quote, re.I) for m in hits)
+    return dict(reference=bool(ref), body_hint=bool(hits), linked_hint=bool(ref and hits),
+                method_hint=bool(ref and method))
+
+
+def _probe_one(ctx, paper, citing_id, url, title):
+    paper_id = paper.paper_id
     """下载并解析一篇探测引用；返回 (有效, 错误, 命中 URL)。"""
 
     filename = f"probe_{paper_id.replace(':', '_')[:48]}_{citing_id.replace(':', '_')[:32]}.pdf"
@@ -75,7 +102,10 @@ def _probe_one(ctx, paper_id: str, citing_id: str, url: str, title: str) -> tupl
             return False, "PDF 无可解析正文", url
         if pdf_title_conflict(title, pages[0].text):
             return False, "PDF 首页与引用论文标题严重不符", url
-        return True, "", url
+        try:
+            return True, "", inspect_body(paper, pages)
+        except Exception as exc:
+            return True, "", {"inspection_error": type(exc).__name__}
     except ProviderError as exc:
         return False, str(exc)[:160], url
     except Exception as exc:  # noqa: BLE001 - 单篇探测失败不影响其它引用
@@ -93,6 +123,10 @@ def probe_paper(ctx, paper, settings, edges: list[dict] | None = None) -> PaperF
     for edge in edges or []:
         citing = edge.get("citingPaper") or {}
         cid = _citing_id(edge)
+        years = getattr(getattr(getattr(ctx, "config", None), "run", None), "time_range", None)
+        year = citing.get("year")
+        if year and (year < (paper.year or 0) or years and not years.start_year <= year <= years.end_year):
+            continue
         if not cid or cid in seen:
             continue
         seen.add(cid)
@@ -106,17 +140,31 @@ def probe_paper(ctx, paper, settings, edges: list[dict] | None = None) -> PaperF
     errors: list[str] = []
     valid = 0
     attempts = 0
+    samples = []
     if limit:
-        chosen = linked[:limit]
+        # Interleave highly cited and recent documents, without sampling by sentiment.
+        recent = sorted(linked, key=lambda t: t[0].get("year") or 0, reverse=True)
+        chosen = []
+        for pair in zip(linked, recent, strict=True):
+            for entry in pair:
+                if entry not in chosen and len(chosen) < limit:
+                    chosen.append(entry)
+            if len(chosen) == limit:
+                break
         with ThreadPoolExecutor(max_workers=min(4, limit)) as pool:
             futures = [
-                pool.submit(_probe_one, ctx, paper.paper_id, _citing_id({"citingPaper": row}), url,
+                pool.submit(_probe_one, ctx, paper, _citing_id({"citingPaper": row}), url,
                             str(row.get("title") or ""))
                 for row, url in chosen
             ]
-            for future in futures:
+            for future, (row, _url) in zip(futures, chosen, strict=True):
                 attempts += 1
-                ok, error, _ = future.result()
+                ok, error, info = future.result()
+                authors = row.get("authors") or []
+                ids = {a.get("authorId") for a in authors if a.get("authorId")}
+                samples.append(dict(id=row.get("paperId"), valid=ok,
+                                    citing_ids_complete=bool(authors and len(ids) == len(authors)),
+                                    **(info if isinstance(info, dict) else {})))
                 if ok:
                     valid += 1
                 elif error:
@@ -136,7 +184,16 @@ def probe_paper(ctx, paper, settings, edges: list[dict] | None = None) -> PaperF
         reason = f"已探测 {valid}/{attempts} 篇有效全文，低于每篇最低 {required} 篇"
     if errors and status == "feasible":
         reason = f"{reason}；部分探测失败：{errors[0]}"
+    quality = {k: sum(bool(s.get(k)) for s in samples if s["valid"])
+               for k in ("reference", "body_hint", "linked_hint", "method_hint", "citing_ids_complete", "inspection_error")}
+    target = getattr(getattr(getattr(ctx, "config", None), "target", None), "openalex_id", None)
+    quality["author_position"] = next((i for i, a in enumerate(paper.authors, 1)
+                                       if a.author_id == f"openalex:{target}"), None)
+    quality["original_ids_complete"] = bool(paper.authors and not paper.incomplete_byline and
+                                            all(a.author_id for a in paper.authors))
+    quality["samples"] = samples
     return PaperFeasibility(
+        quality=quality,
         paper_id=paper.paper_id,
         unique_citing_papers=len(citing_rows),
         open_fulltext_candidates=len(linked),

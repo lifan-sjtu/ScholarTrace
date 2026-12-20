@@ -432,6 +432,10 @@ def pdf_title_conflict(title: str, first_page: str) -> bool:
         return set(re.findall(r"[a-z]{4,}", re.sub(r"(?<=[a-z])-\s+(?=[a-z])", "", text)))
 
     expected = words(title)
+    expected -= {"with", "from", "using", "into"}
+    front = re.split(r"(?i)\babstract\b", first_page[:1300], maxsplit=1)[0]
+    if len(expected) >= 5 and len(words(front)) >= 5 and len(expected & words(front)) < 0.75 * len(expected):
+        return True
     opening = words(first_page[:1300])
     return len(expected) >= 5 and len(opening) >= 30 and len(expected & opening) * 2 < len(expected)
 

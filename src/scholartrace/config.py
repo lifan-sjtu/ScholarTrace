@@ -111,12 +111,20 @@ class RunSettings(_Model):
         return list(dict.fromkeys(values))
 
 
+class CareerPeriod(_Model):
+    start: int
+    end: int
+    aliases: list[str] = Field(min_length=1)
+    source: str
+
+
 class TargetProfile(_Model):
     """调研对象；字段缺失表示“未知”，不是“无”。"""
 
     name: str | None = None
     english_name: str | None = None
     affiliations: list[str] = Field(default_factory=list)
+    career: list[CareerPeriod] = Field(default_factory=list)
     homepage: str | None = None
     orcid: str | None = None
     external_ids: dict[str, list[str]] = Field(default_factory=dict)

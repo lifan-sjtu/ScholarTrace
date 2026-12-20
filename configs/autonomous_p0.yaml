@@ -10,6 +10,7 @@ run:
   - semantic_scholar
   - arxiv
   selection:
+    independent_search: true
     representative_papers: 4
     target_work_ids: []
     check_citing_ids: []
@@ -39,6 +40,15 @@ target:
   english_name: Rui Wang
   affiliations:
   - 上海交通大学
+  career:
+  - start: 2016
+    end: 2020
+    aliases: [NICT, National Institute of Information and Communications Technology]
+    source: https://www.cs.sjtu.edu.cn/jiaoshiml/wangrui.html
+  - start: 2021
+    end: 2026
+    aliases: [SJTU, Shanghai Jiao Tong University, Shanghai Jiaotong University, 上海交通大学]
+    source: https://www.cs.sjtu.edu.cn/jiaoshiml/wangrui.html
   homepage: null
   orcid: null
   openalex_id: A5100431149

@@ -148,10 +148,14 @@ def name_key(name):
 
 def align_authors(left, right):
     """Use only complete, unambiguous, ordered bylines on the same work."""
-    keys = [name_key(n) for n in left]
+    def canonical(n):
+        parts = n.split(",")
+        return name_key(" ".join(reversed(parts)) if len(parts) == 2 else n)
+
+    keys = [canonical(n) for n in left]
     if not keys or len(set(keys)) != len(keys) or "" in keys:
         return []
-    if keys != [name_key(a.get("name") or "") for a in right]:
+    if keys != [canonical(a.get("name") or "") for a in right]:
         return []
     ids = [str(a.get("authorId") or "") for a in right]
     return ids if all(ids) and len(set(ids)) == len(ids) else []
@@ -347,7 +351,7 @@ def collect_candidate_citations(
                     citing = item.get("citingPaper") if isinstance(item.get("citingPaper"), dict) else item
                     if not citing or not citing.get("paperId") or not citing.get("title"):
                         continue
-                    if citing.get("year") and not start_year <= citing["year"] <= end_year:
+                    if citing.get("year") and not max(start_year, paper.year or start_year) <= citing["year"] <= end_year:
                         continue
                     ext = citing.get("externalIds") or {}
                     url = (citing.get("openAccessPdf") or {}).get("url")
@@ -398,7 +402,7 @@ def collect_candidate_citations(
             pdf = next((loc["pdf_url"] for loc in work.get("locations") or [] if loc.get("pdf_url")), None)
             if not loc.get("pdf_url") and pdf:
                 work["primary_location"] = {**loc, "pdf_url": pdf}
-        works = [w for w in works if not w.get("publication_year") or start_year <= w["publication_year"] <= end_year]
+        works = [w for w in works if not w.get("publication_year") or max(start_year, paper.year or start_year) <= w["publication_year"] <= end_year]
         works.extend(s2_works)
         if semantic_scholar and key and hasattr(semantic_scholar, "paper_authors"):
             try:
