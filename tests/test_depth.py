@@ -120,3 +120,22 @@ def test_nine_unseeded_targets_with_real_reading_floor(tmp_path):
         assert (sel.min_documents_per_paper, sel.fulltext_per_paper_cap) == (15, 20)
         assert sel.min_documents == 135
         assert not sel.target_work_ids and not sel.check_citing_ids and not cfg.agent.candidate_snapshot
+
+
+def test_cited_scoring_step_requires_explicit_single_binding():
+    quote = ("We used ﬁve words from candidates sorted on the basis of term-frequency inverse "
+             "document frequency (TF-IDF) scores (Chen et al., 2020b) in each constraint.")
+
+    def check(text, marker="Chen et al., 2020b", verified=True, section="experiments"):
+        return apply_guards(text, [CitationType.METHOD_ADOPTION], Sentiment.NEUTRAL, "",
+                            section=section, verified=verified, resolved_marker=marker,
+                            switches=GuardSwitches(allow_upgrade=False))
+
+    result = check(quote)
+    assert result.included and result.adopted and not result.strong_positive
+    assert not check(quote, "Chen et al., 2020a").included
+    assert not check(quote, verified=False).included
+    assert not check(quote, section="related_work").included
+    for changed in ("They used", "We never used", "We used baseline", "We used [14]"):
+        assert not check(quote.replace("We used", changed)).included
+    assert not check(quote.replace("2020b", "2020b; Lee, 2018")).included

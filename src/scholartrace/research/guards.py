@@ -100,6 +100,21 @@ def _direct_reference(quote: str, marker: str | None) -> bool:
     ))
 
 
+def _scored_selection(quote: str, marker: str | None) -> bool:
+    """Bind only a cited scoring step, never ownership of the scoring algorithm."""
+    if not marker or not re.fullmatch(r"[\w-]+ et al\.,? (?:19|20)\d\d[a-z]?", marker):
+        return False
+    if re.search(r"\b(?:not|no|never|without|instead|baseline\w*|compar\w*|rather|except|only|"
+                 r"unlike|but|however|previous\w*|survey|failed|or|and)\b", quote, re.I):
+        return False
+    return bool(re.fullmatch(
+        r"We (?:use[d]?|select(?:ed)?|retain(?:ed)?) [\w -]{2,75} "
+        r"(?:sorted|ranked|filtered) (?:by|according to|on the basis of) "
+        r"[\w -]{2,80} \([A-Z][A-Z0-9-]{1,15}\) scores? "
+        rf"\({re.escape(marker)}\)(?: (?:in|for|per) [\w -]{{1,35}})?\.?", quote
+    ))
+
+
 def _procedural_reference(quote: str, marker: str | None) -> bool:
     if not marker or re.findall(r"\[[\d,; –-]+\]", quote) != [marker]:
         return False
@@ -181,6 +196,11 @@ def apply_guards(
     metric = bool(verified and adopted and (resolved_marker or "").startswith("metric:")
                   and resolved_marker.split(":", 1)[1] in quote and CitationType.METHOD_ADOPTION in types
                   and section not in {"related_work", "background"})
+    scoring = bool(verified and adopted and section in {"method", "experiments"}
+                   and CitationType.METHOD_ADOPTION in types and _scored_selection(quote, resolved_marker))
+    if scoring:
+        procedural = True
+        note("作者在选取样本时明确引用评分依据，仅确认选取步骤，不能推断评分算法的原创性或整体采用", "selection_bound")
     if metric:
         procedural = True
         note("方法引用、作者实验缩写定义与表格数值行一致，仅确认测量步骤的采用", "metric_bound")
@@ -196,7 +216,7 @@ def apply_guards(
         # 保留分类供人工复核，但不再按“方法采用”纳入。
         adopted = False
         note("句中缺少代表作专有线索，不能确认采用对象", "adoption_unsupported")
-    implementation = adopted and (metric or following or bound or extension or (not section and _implementation_clause(quote, target_title)))
+    implementation = adopted and (scoring or metric or following or bound or extension or (not section and _implementation_clause(quote, target_title)))
     if switches.other and adopted and not adoption_verb_present(quote) and section != "method" and not implementation:
         # “X proposes ...”只是方法描述，不等于后续研究采用了它。
         # 方法章节中的 “two RGATs capture ...” 这类句子允许没有 use/adopt 动词，
@@ -223,7 +243,7 @@ def apply_guards(
 
     # 3) 动作主语判断。
     role = agent_role(quote, target_title)
-    if bound or following or metric:
+    if bound or following or metric or scoring:
         role = "citer"
     if switches.subject and adopted and role == "target":
         adopted = False
