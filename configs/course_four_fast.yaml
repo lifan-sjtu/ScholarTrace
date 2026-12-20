@@ -1,0 +1,77 @@
+run:
+  mode: full
+  output_root: outputs/runs
+  time_range:
+    start_year: 2015
+    end_year: 2026
+  sources:
+  - openalex
+  - opencitations
+  - semantic_scholar
+  - arxiv
+  selection:
+    independent_search: true
+    feasibility:
+      probe_per_paper: 4
+      candidate_pool_size: 45
+    representative_papers: 4
+    target_work_ids: []
+    check_citing_ids: []
+    candidates_per_paper: 120
+    fulltext_checks_per_paper: 3
+    min_documents: 8
+    min_documents_per_paper: 2
+    notable_h_index: 40
+    candidate_strategy: mixed
+    candidate_relevance: 35
+    candidate_cited: 8
+    candidate_recent: 6
+    candidate_random: 4
+    exclude_paper_ids: []
+    fulltext_per_paper_cap: 3
+  budget:
+    max_steps: 200
+    max_llm_calls: 350
+    max_search_calls: 300
+    max_retries: 8
+  stage_limits:
+    fulltext_acquisition: 90
+    citation_analysis: 160
+    scholar_verification: 65
+target:
+  name: 王瑞
+  english_name: Rui Wang
+  affiliations:
+  - 上海交通大学
+  career:
+  - start: 2016
+    end: 2020
+    aliases: [NICT, National Institute of Information and Communications Technology]
+    source: https://www.cs.sjtu.edu.cn/jiaoshiml/wangrui.html
+  - start: 2021
+    end: 2026
+    aliases: [SJTU, Shanghai Jiao Tong University, Shanghai Jiaotong University, 上海交通大学]
+    source: https://www.cs.sjtu.edu.cn/jiaoshiml/wangrui.html
+  homepage: null
+  orcid: null
+  openalex_id: A5100431149
+  external_ids: {}
+  research_direction: null
+  notable_citers: []
+llm:
+  model: null
+  base_url: null
+  temperature: 0.0
+  max_output_tokens: null
+agent:
+  planning_mode: llm
+  strict_llm: true
+  candidate_snapshot: null
+classification:
+  mode: llm
+  use_guards: true
+  use_context: true
+  expand_context: true
+  reflect: true
+evaluation:
+  cache_llm_responses: false
