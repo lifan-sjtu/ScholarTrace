@@ -619,9 +619,21 @@ class Controller:
             # minimum must remain visible even after several successful batches.
             needed = {p["paper_id"] for p in context["papers"]
                       if p["document_count"] < selection.min_documents_per_paper}
-            context["citations"].sort(key=lambda item: item["cited_paper_id"] not in needed)
+            def priority(item):
+                return (item["cited_paper_id"] not in needed, item["team_relation"] != "disjoint",
+                        item["retrieval_signal"] not in {"action", "methodology", "probe_method"})
+
+            if selection.independent_search:
+                context["citations"].sort(key=priority)
+                context["allocation"] = "各组先补最低全文，额外名额按剩余方法线索与可核署名动态分配，优先补查缺证的工作。"
+            else:
+                context["citations"].sort(key=lambda item: item["cited_paper_id"] not in needed)
             context["citations"] = [] if pending else context["citations"][:20]
             context["citations"] = self._shared_slots(context["citations"], state, context["papers"])
+            if needed and selection.independent_search:
+                under = [c for c in context["citations"] if c["cited_paper_id"] in needed]
+                if under:
+                    context["citations"] = under
             context["evidence"] = [item for item in context["evidence"] if not item["reason"]]
             slots = {p["paper_id"]: p["remaining_downloads"] for p in context["papers"]}
             for candidate in context["citations"]:

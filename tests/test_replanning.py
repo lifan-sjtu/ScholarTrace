@@ -129,7 +129,7 @@ def test_revise_action_only_available_with_deficit_and_budget():
     assert ctrl._available_actions(state, actions) == actions
 
     # 这篇代表作已有足够引用覆盖后，不允许再借“重规划”换篇。
-    for i in range(3):
+    for i in range(cfg.run.selection.min_documents_per_paper):
         state.candidate_citations.append(
             Citation(
                 citation_id=f"cit-1{i:03d}",

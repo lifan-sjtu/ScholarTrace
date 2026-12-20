@@ -122,6 +122,7 @@ def apply_guards(
     verified: bool,
     switches: GuardSwitches | None = None,
     resolved_marker: str | None = None,
+    bound_alias: str | None = None,
 ) -> GuardOutcome:
     """按开关组合应用守卫，返回纳入结论及触发记录。"""
 
@@ -171,13 +172,18 @@ def apply_guards(
     if extension:
         procedural = True
         note("相邻句确认作者提出方法，扩展编号与原文参考文献题名、作者及年份一致", "extension_bound")
+    bound = bool(verified and resolved_marker and bound_alias and bound_alias in quote and adopted
+                 and (CitationType.METHOD_ADOPTION in types or CitationType.METHOD_EXTENSION in types))
+    if bound:
+        procedural = True
+        note(f"参考文献和正文别名 {bound_alias} 与作者操作句一致", "alias_bound")
     supported = adoption_supported(quote, target_title) or procedural
     if switches.other and adopted and not supported:
         # 只有 “Wang et al., 2020” 这类泛指线索时，不能确认采用对象；
         # 保留分类供人工复核，但不再按“方法采用”纳入。
         adopted = False
         note("句中缺少代表作专有线索，不能确认采用对象", "adoption_unsupported")
-    implementation = adopted and (extension or (not section and _implementation_clause(quote, target_title)))
+    implementation = adopted and (bound or extension or (not section and _implementation_clause(quote, target_title)))
     if switches.other and adopted and not adoption_verb_present(quote) and section != "method" and not implementation:
         # “X proposes ...”只是方法描述，不等于后续研究采用了它。
         # 方法章节中的 “two RGATs capture ...” 这类句子允许没有 use/adopt 动词，
@@ -204,6 +210,8 @@ def apply_guards(
 
     # 3) 动作主语判断。
     role = agent_role(quote, target_title)
+    if bound:
+        role = "citer"
     if switches.subject and adopted and role == "target":
         adopted = False
         note("句子主语是代表作作者/方法本身，属于描述而非引用论文采用", "subject_target")

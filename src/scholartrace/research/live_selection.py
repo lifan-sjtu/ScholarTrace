@@ -200,6 +200,12 @@ def choose(ctx, papers, limit):
             f"实时全文供给不足：只有 {len(papers)} 篇候选达到可行性门槛，"
             f"无法选出 {limit} 篇代表作。{detail}"
         )
+    if independent and getattr(settings, "min_documents_per_paper", 0) >= 15:
+        # Prefer spare open versions over barely reachable targets.
+        supply = sorted(papers, key=lambda p: stats[p.paper_id].get("open_fulltext_candidates", 0), reverse=True)
+        roomy = [p for p in supply if stats[p.paper_id].get("open_fulltext_candidates", 0) >= 25]
+        if len(roomy) >= limit + 1:
+            papers = roomy
     if independent:
         papers = evidence_pool(papers, stats, limit)
     pool = {p.paper_id: p for p in papers}
@@ -214,7 +220,7 @@ def choose(ctx, papers, limit):
                    '重视第一作者和有独特可追踪贡献的工作，避免只按下载率挑选。未知不视为零，线索不能证明采用。'
                    '不按评价倾向筛选。reason 说明相对备选方案的取舍和限制。')
         system += ('必须优先原创研究。每个 reasons 值具体比较 linked_hint、method_hint 与有效样本数，'
-                   '不得把模型猜测的论文内容、作者贡献、资源发布当成事实。若有方法线索优先覆盖至少一篇。')
+                   '不得把模型猜测的论文内容、作者贡献、资源发布当成事实。若有方法线索优先覆盖至少一篇。避免研究内容过度重复，优先方法命名独特、可在后续实验中单独定位、开放全文富余的研究。')
         system += '额外返回 reasons 对象，键为各入选完整 ID，值为该论文的正面选择依据。只解释最终入选项。'
     request = {
         "required_count": count,

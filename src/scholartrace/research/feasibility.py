@@ -176,7 +176,12 @@ def probe_paper(ctx, paper, settings, edges: list[dict] | None = None) -> PaperF
     if required == 0 or valid >= required:
         status = "feasible"
         reason = f"已探测 {valid}/{attempts} 篇有效全文，达到每篇最低 {required} 篇"
-    elif estimated is not None and estimated >= fs_settings.min_success_probability and len(linked) >= required:
+    elif (required > limit and valid >= 2 and estimated is not None
+          and valid + (len(linked) - attempts) * estimated >= required):
+        status = "likely"
+        reason = f"样本 {valid}/{attempts}，其余 {len(linked)-attempts} 条按平滑下载率推算可达 {required}，须正式核查"
+    elif (estimated is not None and estimated >= fs_settings.min_success_probability
+          and valid + len(linked) - attempts >= required):
         status = "likely"
         reason = f"探测成功率 {estimated:.2f}，开放链接 {len(linked)} 条"
     elif not linked:

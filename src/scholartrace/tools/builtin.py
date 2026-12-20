@@ -1633,7 +1633,10 @@ def resolved_implementation_marker(pages, paper, quote):
         ):
             return None
     elif not re.search(r"\b(?:we|our|following)\b", quote, re.I):
-        return None
+        from ..research.attribution import aliases
+
+        if not aliases(quote):
+            return None
     surname = _first_surname([paper.authors[0].name])
     ref = _match_reference_entry(pages, paper.title, surname, paper.year, paper.doi)
     if ref and surname and ref["marker"].startswith("author-year:"):
@@ -1729,11 +1732,18 @@ class ClassifyCitationTool(_Tool):
         )
         if not types and getattr(getattr(getattr(self.context, "config", None), "agent", None), "strict_llm", False):
             return ToolResult(tool=self.spec.name, ok=False, error=reason)
+        links = {}
+        resolved = resolved_implementation_marker(
+            getattr(self.context, "pages", {}).get(evidence.document_id), paper, quote
+        ) if mode == "llm" else None
         if (mode == "llm" and getattr(classification, "reflect", False)
                 and evidence.verification_status is VerificationStatus.VERIFIED and evidence.offsets):
             from ..research.reflection import reflect
 
-            types, sentiment, reason = reflect(self.context, evidence, target_title, types, sentiment, reason)
+            types, sentiment, reason = reflect(self.context, evidence, target_title, types, sentiment, reason,
+                                               marker=resolved, links=links,
+                                               pdf_path=next((d.local_path for d in state.documents
+                                                              if d.document_id == evidence.document_id), None))
         outcome = apply_guards(
             quote,
             types,
@@ -1742,9 +1752,8 @@ class ClassifyCitationTool(_Tool):
             section=evidence.section,
             target_title=target_title,
             verified=evidence.verification_status is VerificationStatus.VERIFIED,
-            resolved_marker=resolved_implementation_marker(
-                getattr(self.context, "pages", {}).get(evidence.document_id), paper, quote
-            ) if mode == "llm" else None,
+            resolved_marker=resolved,
+            bound_alias=links.get("alias"),
             switches=GuardSwitches(
                 positive=use_guards,
                 allow_upgrade=mode != "llm",
