@@ -516,6 +516,10 @@ def collect_candidate_citations(
             random_quota=config.run.selection.candidate_random,
             target_title=paper.title,
         )
+        if independent:
+            # Carry validated versions through the mixed sample without bypassing LLM selection.
+            tested = [w for w in unique.values() if w.get("_tested_url") and not w.get("_check")]
+            works = tested + [w for w in works if not w.get("_tested_url")]
         works = (checked + [w for w in works if not w.get("_check")])[:limit]
         if config.run.selection.candidate_strategy == "mixed":
             # Keep all strata, prioritize accessible non-overlapping bylines for the PDF queue.
@@ -528,6 +532,7 @@ def collect_candidate_citations(
                     not w.get("_check"),
                     w["_team"] in {"shared_author", "target_author"},
                     not (w.get("primary_location") or {}).get("pdf_url"),
+                    independent and not w.get("_tested_url"),
                     independent and w["_team"] != "disjoint",
                     {"action": 0, "methodology": 1, "probe_method": 1, "influential": 2,
                      "probe_linked": 3}.get(w.get("_signal"), 4),

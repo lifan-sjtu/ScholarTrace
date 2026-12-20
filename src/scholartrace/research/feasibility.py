@@ -52,7 +52,8 @@ def _urls(citing: dict) -> list[str]:
     doi = str(ids.get("DOI") or "")
     if doi.lower().startswith("10.18653/v1/"):
         urls.append(f"https://aclanthology.org/{doi.split('/')[-1]}.pdf")
-    return list(dict.fromkeys(url for url in urls if url.startswith("http")))
+    urls = list(dict.fromkeys(url for url in urls if url.startswith("http")))
+    return sorted(urls, key=lambda u: not u.startswith(("https://aclanthology.org/", "https://arxiv.org/")))
 
 
 def open_citing_ids(edges: list[dict] | None) -> set[str]:
@@ -154,7 +155,7 @@ def probe_paper(ctx, paper, settings, edges: list[dict] | None = None) -> PaperF
                     chosen.append(entry)
             if len(chosen) == limit:
                 break
-        with ThreadPoolExecutor(max_workers=min(4, limit)) as pool:
+        with ThreadPoolExecutor(max_workers=min(6, limit)) as pool:
             futures = [
                 pool.submit(_probe_one, ctx, paper, _citing_id({"citingPaper": row}), url,
                             str(row.get("title") or ""))
@@ -173,7 +174,10 @@ def probe_paper(ctx, paper, settings, edges: list[dict] | None = None) -> PaperF
                 elif error:
                     errors.append(error)
     estimated = round((valid + 1) / (attempts + 2), 4) if attempts else None
-    if required == 0 or valid >= required:
+    if required >= 15 and fs_settings.probe_per_paper >= required and valid < required:
+        status = "insufficient"
+        reason = f"实测 {valid}/{attempts} 篇，未证实满足最低 {required} 篇"
+    elif required == 0 or valid >= required:
         status = "feasible"
         reason = f"已探测 {valid}/{attempts} 篇有效全文，达到每篇最低 {required} 篇"
     elif (required > limit and valid >= 2 and estimated is not None
@@ -248,6 +252,9 @@ def probe_papers(ctx, papers, settings, *, target: int | None = None) -> tuple[l
                                      "reason": f"Semantic Scholar 检索失败：{exc.status}"}
             continue
         ctx.live_edges[paper.paper_id] = edges
+        if settings.min_documents_per_paper >= 15 and len(open_citing_ids(edges)) < settings.min_documents_per_paper:
+            stats[paper.paper_id] = {"feasibility_status": "insufficient", "reason": "开放链接不足最低全文要求"}
+            continue
         row = probe_paper(ctx, paper, settings, edges)
         stats[paper.paper_id] = row.model_dump(mode="json")
         if row.feasibility_status in {"feasible", "likely"}:

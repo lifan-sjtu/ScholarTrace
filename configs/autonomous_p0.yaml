@@ -11,6 +11,8 @@ run:
   - arxiv
   selection:
     independent_search: true
+    feasibility:
+      probe_per_paper: 32
     representative_papers: 4
     target_work_ids: []
     check_citing_ids: []

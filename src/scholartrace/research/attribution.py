@@ -4,7 +4,7 @@ import re
 _GENERIC = {"NMT", "MT", "BERT", "LLM", "BLEU", "CNN", "RNN", "LSTM", "SOTA", "SMT",
             "NER", "GAT", "WMT", "F1", "NLP", "GPT", "UNMT", "MRC", "LARGE", "BASE"}
 _ALIAS = r"[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*"
-_ACTION = r"\bwe\s+(?:(?:also|further|directly|then)\s+)?(?:use|adopt|employ|extend|implement|incorporate|integrate|build on)\s+"
+_ACTION = r"\bwe\s+(?:(?:also|further|directly|then)\s+)?(?:use|adopt|employ|extend|implement|incorporate|integrate|revise|build on)\s+"
 _BLOCK = re.compile(r"\b(?:baseline|comparison|compare\w*|instead|unlike|not|never|without|rather|"
                     r"outperform\w*|survey|review|dataset|corpus|results? of|scores? of)\b", re.I)
 
@@ -102,3 +102,21 @@ def table_rows(path, page_numbers):
     except (ValueError, OSError, IndexError, RuntimeError):
         return []
     return rows
+
+
+def following_action(pages, quote, surname, marker):
+    """Resolve a leading author citation even when an old extractor split at 'et al.'."""
+    if not quote or not surname or not marker:
+        return False
+    matches = [(p, m.start()) for p in pages for m in re.finditer(re.escape(quote), p.text)]
+    if len(matches) != 1:
+        return False
+    page, start = matches[0]
+    text = page.text[max(0, start-100):start+len(quote)]
+    prefix = rf"\bFollowing\s+{re.escape(surname)}\s+et\s+al\.\s*{re.escape(marker)},\s+"
+    hit = re.search(prefix + _ACTION + r"([\w -]{4,120})", text, re.I)
+    if not hit or hit.end() <= len(text) - len(quote) or _BLOCK.search(quote):
+        return False
+    return bool(re.search(r"\b(?:encoder|decoder|architecture|network|algorithm|module|layer|"
+                          r"mechanism|attention|embedding|representation|loss|objective|framework)\b",
+                          hit[1], re.I))

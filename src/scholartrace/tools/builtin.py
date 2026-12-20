@@ -1653,6 +1653,11 @@ def resolved_implementation_marker(pages, paper, quote):
         return None
     if not re.search(rf"\b{re.escape(surname)}\b", entry, re.I) or str(paper.year) not in entry:
         return None
+    if ref["marker"] in quote:
+        from ..research.attribution import following_action
+
+        if following_action(pages, quote, surname, ref["marker"]):
+            return "following:" + ref["marker"]
     if extension:
         if ref["marker"] != extension[1]:
             return None
@@ -2264,6 +2269,8 @@ def _marker_mentions(pages: list[PageText], marker: str) -> list[Any]:
 
 
 def _sentence_bounds_for(text: str, start: int, end: int) -> tuple[int, int]:
+    # Protect author abbreviations without changing page offsets.
+    text = re.sub(r"(?i)\bet al\.(?=\s*\[)", lambda m: m[0][:-1] + "·", text)
     left = max(text.rfind(". ", 0, start), text.rfind("? ", 0, start), text.rfind("! ", 0, start))
     left = 0 if left < 0 else left + 2
     right_candidates = [

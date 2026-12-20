@@ -187,8 +187,12 @@ def audit_llm(folder, *, report=False, autonomous=False, unseeded=False):
     result["reference_corrections"] = {}
     result["non_fulltext_contexts"] = sum(e.verification_status != "verified" for e in state.evidence)
     documents = {doc.document_id: doc for doc in state.documents}
+    alias_logs = {}
     if cfg.classification.reflect:
         if store.exists("reflection.jsonl"):
+            alias_logs = {row["evidence_id"]: row for row in
+                          map(json.loads, (folder / "reflection.jsonl").read_text(encoding="utf8").splitlines())
+                          if row.get("bound_alias")}
             result["reflection"] = audit_readings(store, state, documents, errors)
         else:
             errors.append("missing reflections")
@@ -227,13 +231,21 @@ def audit_llm(folder, *, report=False, autonomous=False, unseeded=False):
             # Keep original outcomes and counts intact for the autonomous benchmark.
             from scholartrace.research.guards import GuardSwitches, apply_guards
 
-            marker = None
+            marker = alias = None
             if e.document_id in documents and (e.included or e.citation_types):
-                marker = resolved_implementation_marker(
-                    extract_pages(Path(documents[e.document_id].local_path)), paper, e.quote
-                )
+                pages = extract_pages(Path(documents[e.document_id].local_path))
+                marker = resolved_implementation_marker(pages, paper, e.quote)
+                if e.evidence_id in alias_logs:
+                    from scholartrace.research.attribution import binding
+
+                    row = alias_logs[e.evidence_id]
+                    support = row.get("support") or {}
+                    alias = binding(pages, e.quote, marker, support.get("text"), support.get("page"))
+                    if alias != row["bound_alias"]:
+                        errors.append(f"alias replay mismatch: {e.evidence_id}")
             outcome = apply_guards(e.quote or "", e.citation_types, e.sentiment, "", section=e.section,
-                                   target_title=paper.title, verified=True, resolved_marker=marker, switches=GuardSwitches(allow_upgrade=False))
+                                   target_title=paper.title, verified=True, resolved_marker=marker, bound_alias=alias,
+                                   switches=GuardSwitches(allow_upgrade=False))
             if outcome.adopted and outcome.included and _quote_targets_paper(
                 e.quote or "", paper.title, _first_surname([a.name for a in paper.authors]),
                 paper.year, edge.reference_marker or ""

@@ -619,12 +619,9 @@ class Controller:
             # minimum must remain visible even after several successful batches.
             needed = {p["paper_id"] for p in context["papers"]
                       if p["document_count"] < selection.min_documents_per_paper}
-            def priority(item):
-                return (item["cited_paper_id"] not in needed, item["team_relation"] != "disjoint",
-                        item["retrieval_signal"] not in {"action", "methodology", "probe_method"})
-
             if selection.independent_search:
-                context["citations"].sort(key=priority)
+                context["citations"] = self._reading_order(context["citations"], context["papers"],
+                                                            selection.min_documents_per_paper)
                 context["allocation"] = "各组先补最低全文，额外名额按剩余方法线索与可核署名动态分配，优先补查缺证的工作。"
             else:
                 context["citations"].sort(key=lambda item: item["cited_paper_id"] not in needed)
@@ -635,6 +632,10 @@ class Controller:
                 if under:
                     context["citations"] = under
             context["evidence"] = [item for item in context["evidence"] if not item["reason"]]
+            if context["evidence"]:
+                context["citations"] = []
+                context["required_classification"] = [item["evidence_id"] for item in context["evidence"]]
+                context["allocation"] = "当前禁止下载，先用 classify_citation 处理 required_classification 中的编号。"
             slots = {p["paper_id"]: p["remaining_downloads"] for p in context["papers"]}
             for candidate in context["citations"]:
                 if selection.independent_search:
@@ -658,6 +659,31 @@ class Controller:
         elif actions is not None:
             context["recommended_action"] = self._recommend(state, actions, context)
         return context
+
+    @staticmethod
+    def _reading_order(candidates, papers, minimum):
+        """Interleave under-covered groups before offering extra slots by signal strength."""
+        counts = {p["paper_id"]: p["document_count"] for p in papers}
+        groups = {}
+        for row in candidates:
+            groups.setdefault(row["cited_paper_id"], []).append(row)
+
+        def rank(row):
+            return (row["team_relation"] != "disjoint",
+                    row["retrieval_signal"] not in {"action", "methodology", "probe_method"})
+
+        queue = []
+        for pid, rows in groups.items():
+            n = counts.get(pid, 0)
+            for i, row in enumerate(sorted(rows, key=rank)):
+                if n < minimum:
+                    if i >= minimum - n:
+                        continue
+                    key = (0, i, n, *rank(row))
+                else:
+                    key = (1, *rank(row), i, n)
+                queue.append((key, row))
+        return [r for _, r in sorted(queue, key=lambda item: item[0])]
 
     @staticmethod
     def _shared_slots(rows, state, papers):
@@ -817,6 +843,9 @@ class Controller:
         if spec is None:
             raise InvalidDecision(f"未知工具：{action}")
         if self.config.agent.strict_llm and not self._available_actions(state, [{"name": action}]):
+            if action == "find_open_version" and any(not e.reason for e in state.evidence):
+                first = next(e.evidence_id for e in state.evidence if not e.reason)
+                raise InvalidDecision(f"先执行 classify_citation，evidence_id={first}，完成前不可下载")
             if action == "finish" and (missing := self._coverage_deficits(state)):
                 raise InvalidDecision(f"禁止 finish，全文覆盖未达标，仍缺篇数 {missing}。总数不能抵消单篇缺额。")
             raise InvalidDecision(f"当前没有适用该工具的任务：{action}")
