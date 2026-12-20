@@ -145,3 +145,22 @@ def test_direction_ranking(tmp_path):
     papers = [SimpleNamespace(paper_id=i, citation_count=3) for i in "abc"]
     rank = weighted_scores(papers, {}, weights, values)
     assert rank["a"]["score"] > rank["c"]["score"] > rank["b"]["score"]
+
+
+def test_multi_direction_request(tmp_path):
+    from scholartrace.research.live_selection import direction_scores
+
+    focus = "机器翻译、语义解析、低资源语言"
+    job = dict(DATA, profile="autonomous", focus=focus, w_method=30, w_citations=25,
+               w_supply=25, w_linked=20, w_direction=25)
+    cfg = configure(job, tmp_path)
+    assert cfg.target.research_direction == focus
+    assert cfg.run.selection.weights.direction == 25
+
+    def complete_json(system, user):
+        assert "任一方向" in system
+        assert json.loads(user)["focus"] == focus
+        return {"p": 93}
+
+    llm = SimpleNamespace(complete_json=complete_json)
+    assert direction_scores(llm, cfg.target.research_direction, [["p", "Semantic Parsing"]]) == {"p": 93}
