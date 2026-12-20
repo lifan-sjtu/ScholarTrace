@@ -255,7 +255,12 @@ def audit_llm(folder, *, report=False, autonomous=False, unseeded=False):
                 if relation != "disjoint":
                     errors.append(f"revised byline mismatch: {e.evidence_id}")
                 else:
-                    revised.setdefault(edge.citing_paper_id, []).append({"evidence": e.evidence_id, "page": e.page})
+                    record = {"evidence": e.evidence_id, "page": e.page}
+                    if (marker or "").startswith("metric:"):
+                        from scholartrace.research.attribution import metric_chain
+
+                        record["metric_chain"] = metric_chain(pages, e.quote, marker.split(":", 1)[1])
+                    revised.setdefault(edge.citing_paper_id, []).append(record)
         if e.adoption_verified and e.included:
             work = works[edge.citing_paper_id]
             target = state.authors[0]

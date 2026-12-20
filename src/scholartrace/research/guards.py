@@ -178,6 +178,12 @@ def apply_guards(
                      and resolved_marker.split(":", 1)[1] in quote
                      and section not in {"related_work", "background"}
                      and (CitationType.METHOD_ADOPTION in types or CitationType.METHOD_EXTENSION in types))
+    metric = bool(verified and adopted and (resolved_marker or "").startswith("metric:")
+                  and resolved_marker.split(":", 1)[1] in quote and CitationType.METHOD_ADOPTION in types
+                  and section not in {"related_work", "background"})
+    if metric:
+        procedural = True
+        note("方法引用、作者实验缩写定义与表格数值行一致，仅确认测量步骤的采用", "metric_bound")
     if following:
         procedural = True
         note("正文 Following 明确绑定目标作者及编号，后续作者说明具体采用或修改动作", "following_bound")
@@ -190,7 +196,7 @@ def apply_guards(
         # 保留分类供人工复核，但不再按“方法采用”纳入。
         adopted = False
         note("句中缺少代表作专有线索，不能确认采用对象", "adoption_unsupported")
-    implementation = adopted and (following or bound or extension or (not section and _implementation_clause(quote, target_title)))
+    implementation = adopted and (metric or following or bound or extension or (not section and _implementation_clause(quote, target_title)))
     if switches.other and adopted and not adoption_verb_present(quote) and section != "method" and not implementation:
         # “X proposes ...”只是方法描述，不等于后续研究采用了它。
         # 方法章节中的 “two RGATs capture ...” 这类句子允许没有 use/adopt 动词，
@@ -217,7 +223,7 @@ def apply_guards(
 
     # 3) 动作主语判断。
     role = agent_role(quote, target_title)
-    if bound or following:
+    if bound or following or metric:
         role = "citer"
     if switches.subject and adopted and role == "target":
         adopted = False

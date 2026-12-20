@@ -68,6 +68,13 @@ def reflect(ctx, e, title, types, sentiment, reason, *, marker=None, links=None,
                '采用、扩展、正向判断或指代不明需跨段补查。只有清晰的背景引用可 keep。',
         user=json.dumps(request, ensure_ascii=False))
     action = plan.get("action")
+    chain = None
+    if (marker or "").startswith("metric:"):
+        from .attribution import metric_chain
+
+        chain = metric_chain(ctx.pages[e.document_id], e.quote, marker.split(":", 1)[1])
+        if chain and action != "abstain":
+            action = "table"
     if action not in ("context", "table", "keep", "abstain"):
         raise ValueError("无效的复查动作")
     if action == "keep" and request["local_aliases"]:
@@ -85,6 +92,12 @@ def reflect(ctx, e, title, types, sentiment, reason, *, marker=None, links=None,
         result = original
     elif action != "abstain":
         blocks = spans(ctx.pages[e.document_id], e, str(plan.get("query") or "")[:60], action == "table")
+        if chain:
+            log["metric_chain"] = request["metric_chain"] = chain
+            for key in ("row", "definition"):
+                offset = chain[key + "_start"]
+                blocks.append(dict(page=chain["page"], start=offset, end=offset+len(chain[key]),
+                                   text=chain[key], kind="table_candidate"))
         log["spans"] = [{k: v for k, v in b.items() if k != "text"} for b in blocks]
         rows = table_rows(pdf_path, {b["page"] for b in blocks if b["kind"] in {"alias_table", "table_candidate"}})
         if rows:

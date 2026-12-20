@@ -240,6 +240,7 @@ def probe_papers(ctx, papers, settings, *, target: int | None = None) -> tuple[l
     if fs.allow_pool_expansion:
         pool = list(papers)
     goal = target or 1
+    retry = []
     for paper in pool:
         key = paper_key(paper)
         if not key:
@@ -248,6 +249,9 @@ def probe_papers(ctx, papers, settings, *, target: int | None = None) -> tuple[l
         try:
             edges = ctx.semantic_scholar.paper_citations(key, limit=min(500, settings.candidates_per_paper * 6))
         except ProviderError as exc:
+            if exc.status == 429 and paper.paper_id not in retry and settings.min_documents_per_paper >= 15:
+                retry.append(paper.paper_id)
+                pool.append(paper)
             stats[paper.paper_id] = {"error": exc.status, "feasibility_status": "unknown",
                                      "reason": f"Semantic Scholar 检索失败：{exc.status}"}
             continue
@@ -257,6 +261,8 @@ def probe_papers(ctx, papers, settings, *, target: int | None = None) -> tuple[l
             continue
         row = probe_paper(ctx, paper, settings, edges)
         stats[paper.paper_id] = row.model_dump(mode="json")
+        if getattr(ctx, "store", None) is not None:
+            ctx.store.write_json("probe_progress.json", stats)
         if row.feasibility_status in {"feasible", "likely"}:
             eligible.append(paper)
             if len(eligible) >= goal:

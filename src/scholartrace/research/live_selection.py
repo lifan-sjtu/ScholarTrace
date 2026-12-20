@@ -200,7 +200,7 @@ def choose(ctx, papers, limit):
             f"实时全文供给不足：只有 {len(papers)} 篇候选达到可行性门槛，"
             f"无法选出 {limit} 篇代表作。{detail}"
         )
-    if independent and stats and getattr(settings, "min_documents_per_paper", 0) >= 15:
+    if independent and stats and getattr(settings, "min_documents_per_paper", 0) >= 15 and limit < 9:
         # Prefer spare open versions over barely reachable targets.
         supply = sorted(papers, key=lambda p: stats[p.paper_id].get("open_fulltext_candidates", 0), reverse=True)
         roomy = [p for p in supply if stats[p.paper_id].get("open_fulltext_candidates", 0) >= 25]

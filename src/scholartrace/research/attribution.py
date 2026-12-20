@@ -120,3 +120,43 @@ def following_action(pages, quote, surname, marker):
     return bool(re.search(r"\b(?:encoder|decoder|architecture|network|algorithm|module|layer|"
                           r"mechanism|attention|embedding|representation|loss|objective|framework)\b",
                           hit[1], re.I))
+
+
+def metric_chain(pages, quote, marker):
+    """Resolve a cited measurement procedure against a defined experimental abbreviation."""
+    if not marker or marker not in quote or _BLOCK.search(quote) or not any(quote in p.text for p in pages):
+        return None
+    citations = re.findall(r"\[[\d,; –-]+\]|\b(?:19|20)\d\d[a-z]?\b", quote)
+    if len(citations) != 1:
+        return None
+    m = re.search(r"\bwe (?:can )?(?:measure|compute|calculate|estimate) (?:the )?"
+                  r"([a-z][a-z-]+ (?:distance|divergence|similarity|coefficient))\b"
+                  r"[^.;]{0,115}\b(?:with|using) (?:a |the )?(?:method|procedure|approach) "
+                  r"(?:used|proposed|introduced) by " + re.escape(marker) + r"\)?[.,]?$", quote, re.I)
+    if not m:
+        return None
+    term = m[1]
+    code = "".join(t[0].upper() for t in term.split())
+    if code in _GENERIC:
+        return None
+    for p in pages:
+        text = re.split(r"\b(?:References|Bibliography)\b", p.text, maxsplit=1)[0]
+        for name in mentions(text, code):
+            prefix = text[max(0, name.start()-45):name.start()]
+            rest = text[name.end():name.end()+220].split(". ")[0]
+            if not re.search(r"\b(?:indicate|denote|stand for|refer to)s?\b", rest, re.I):
+                continue
+            if not re.search(r"\b(?:we|our)\b", rest, re.I) or not re.search(re.escape(term), rest, re.I):
+                continue
+            if _BLOCK.search(prefix + rest) or re.search(r"\b(?:could|might|would|hypothetical)\b", rest, re.I):
+                continue
+            for hit in re.finditer(r"\b" + code + r"\s+(?:\d+\.\d+\s+){2,}\d+\.\d+", text):
+                start, end = max(0, name.start()-10), min(len(text), name.end()+220)
+                if abs(hit.start()-name.start()) > 1500 or not re.search(
+                        r"(?i)\btable\s*\d+", text[max(0, hit.start()-750):hit.end()+750]):
+                    continue
+                return dict(page=p.page, code=code, term=term, definition=text[start:end],
+                            row=hit[0], row_start=hit.start(), definition_start=start)
+        if len(text) != len(p.text):
+            break
+    return None

@@ -87,3 +87,36 @@ def test_following_does_not_turn_comparison_into_adoption(clause):
 
     text = "Following Zhou et al. [4], " + clause
     assert not following_action([PageText(2, text)], text, "Zhou", "[4]")
+
+
+def test_metric_chain_needs_local_definition_table_and_correct_suffix():
+    from scholartrace.research.attribution import metric_chain
+
+    marker = "Lee et al. (2020b"
+    quote = "We compute the cosine similarity using the approach proposed by Lee et al. (2020b)."
+    definition = "CS denotes our cosine similarity variant."
+    row = "CS 11.0 22.0 33.0 Table 2: Results."
+
+    def link(text, label=marker):
+        return metric_chain([PageText(1, quote), PageText(6, text)], quote, label)
+
+    assert link(row + " " + definition)["code"] == "CS"
+    assert not link(row + " " + definition, "Lee et al. (2020a")
+    assert not link(row)
+    assert not link(definition)
+    assert not link(row + " CS denotes our baseline cosine similarity variant.")
+    assert not link(row + " CS denotes our validation set. We use cosine similarity.")
+
+
+def test_nine_unseeded_targets_with_real_reading_floor(tmp_path):
+    from scholartrace.config import load_config
+    from scholartrace.reporting.workbench import configure
+
+    data = dict(profile="autonomous", papers=9, minimum=15, cap=20, candidates=120,
+                start=2015, end=2026, calls=2600)
+    for cfg in (configure(data, tmp_path), load_config("configs/autonomous_p0.yaml")):
+        sel = cfg.run.selection
+        assert sel.representative_papers == 9
+        assert (sel.min_documents_per_paper, sel.fulltext_per_paper_cap) == (15, 20)
+        assert sel.min_documents == 135
+        assert not sel.target_work_ids and not sel.check_citing_ids and not cfg.agent.candidate_snapshot

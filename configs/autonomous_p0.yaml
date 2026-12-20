@@ -12,13 +12,14 @@ run:
   selection:
     independent_search: true
     feasibility:
-      probe_per_paper: 32
-    representative_papers: 4
+      probe_per_paper: 40
+      candidate_pool_size: 45
+    representative_papers: 9
     target_work_ids: []
     check_citing_ids: []
     candidates_per_paper: 120
     fulltext_checks_per_paper: 20
-    min_documents: 66
+    min_documents: 135
     min_documents_per_paper: 15
     notable_h_index: 40
     candidate_strategy: mixed
@@ -29,14 +30,14 @@ run:
     exclude_paper_ids: []
     fulltext_per_paper_cap: 20
   budget:
-    max_steps: 480
-    max_llm_calls: 1350
-    max_search_calls: 1600
+    max_steps: 1000
+    max_llm_calls: 2600
+    max_search_calls: 3000
     max_retries: 8
   stage_limits:
     fulltext_acquisition: 90
-    citation_analysis: 390
-    scholar_verification: 140
+    citation_analysis: 800
+    scholar_verification: 260
 target:
   name: 王瑞
   english_name: Rui Wang

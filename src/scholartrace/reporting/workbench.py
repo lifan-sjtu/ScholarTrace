@@ -99,9 +99,9 @@ def configure(data, root):
         raise ValueError("请选择研究对象")
     n, low, cap, candidates, start, end, calls = (int(data[k]) for k in
                                                  ("papers", "minimum", "cap", "candidates", "start", "end", "calls"))
-    if not 1 <= n <= 5 or (data["profile"] == "course" and (n != 2 or not start <= 2020 <= end)):
+    if not 1 <= n <= 9 or (data["profile"] == "course" and (n != 2 or not start <= 2020 <= end)):
         raise ValueError("课程样例固定两篇 2020 年代表作，年份范围须包含 2020")
-    if not 1 <= low <= cap <= min(30, candidates) or not 10 <= calls <= 1000:
+    if n * low > 200 or not 1 <= low <= cap <= min(30, candidates) or not 10 <= calls <= (3000 if data["profile"] == "autonomous" else 1000):
         raise ValueError("请检查全文数、候选数和调用预算")
     run["time_range"] = dict(start_year=start, end_year=end)
     run["budget"]["max_llm_calls"] = calls

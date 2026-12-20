@@ -657,7 +657,7 @@ class SelectPapersTool(SearchPublicationsTool):
         autonomous = ctx.config.agent.strict_llm and not ctx.config.run.selection.target_work_ids
         papers = select_representatives(
             works,
-            limit=max(25, limit) if autonomous else limit,
+            limit=max(ctx.config.run.selection.feasibility.candidate_pool_size, limit) if autonomous else limit,
             start_year=ctx.config.run.time_range.start_year,
             end_year=ctx.config.run.time_range.end_year,
             author_id=author_id,
@@ -1643,6 +1643,10 @@ def resolved_implementation_marker(pages, paper, quote):
         label = ref["marker"].split(":")[1]
         matches = re.findall(r"\b[\w-]+\s+et\s+al\.?[,\s(]+(?:19|20)\d\d[a-z]?\b", quote, re.I)
         if len(matches) == 1 and re.fullmatch(rf"{re.escape(surname)}\s+et\s+al\.?[,\s(]+{label}", matches[0], re.I):
+            from ..research.attribution import metric_chain
+
+            if metric_chain(pages, quote, matches[0]):
+                return "metric:" + matches[0]
             return matches[0]
         return None
     if not ref or not surname or not re.fullmatch(r"\[\d+\]", ref["marker"]):

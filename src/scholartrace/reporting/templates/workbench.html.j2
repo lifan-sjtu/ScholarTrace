@@ -48,12 +48,12 @@ summary{padding:6px 0 10px}form .tools{margin:16px 0 10px}#error,.warn{color:#9a
 <fieldset><legend>调查范围</legend><div class="grid">
 <label>起始年份<input name="start" type="number" min="1800" max="2100" value="2015" required></label>
 <label>结束年份<input name="end" type="number" min="1800" max="2100" value="2026" required></label>
-<label>代表作数<input name="papers" type="number" min="1" max="5" value="2" required disabled></label>
+<label>代表作数<input name="papers" type="number" min="1" max="9" value="2" required disabled></label>
 <label>每篇候选上限<input name="candidates" type="number" min="1" max="500" value="120" required></label>
 <label>每篇最少全文<input name="minimum" type="number" min="1" max="30" value="12" required></label>
 <label>每篇最多全文<input name="cap" type="number" min="1" max="30" value="18" required></label>
 </div></fieldset>
-<details><summary>调用预算与数据源</summary><label>模型调用上限<input name="calls" type="number" min="10" max="1000" value="600" required></label><small>OpenAlex、Semantic Scholar、OpenCitations 与 arXiv。分层选择候选。</small></details>
+<details><summary>调用预算与数据源</summary><label>模型调用上限<input name="calls" type="number" min="10" max="3000" value="600" required></label><small>OpenAlex、Semantic Scholar、OpenCitations 与 arXiv。分层选择候选。</small></details>
 <div class="tools"><button value="dry">配置试跑</button><button value="live" class="primary">开始调研</button></div>
 <small>试跑不联网。正式运行将调用模型及公开数据源，不复用历史结果。</small>
 <div id="error" role="alert"></div></form></aside>
@@ -65,7 +65,7 @@ const safe=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const states={completed:'已完成',running:'运行中',failed:'未完成',dry:'配置试跑通过',unknown:'暂无状态'}
 const stages={author_disambiguation:'确认学者身份',representative_selection:'筛选代表作',citation_discovery:'召回引用论文',fulltext_acquisition:'下载开放全文',citation_analysis:'核查引文与作者',scholar_verification:'核验作者身份',synthesis:'汇总证据',reporting:'生成报告'}
 const files={'research_report.html':'原始报告','reviewed_report.html':'复核报告','evidence.csv':'证据 CSV','llm_audit.json':'审计 JSON','decision_log.jsonl':'决策日志','reflection.jsonl':'复核记录','selection_decision.json':'选篇理由','identity_trace.jsonl':'身份线索','publication_discovery.json':'作品来源'}
-f.profile.onchange=()=>{const course=f.profile.value==='course';el('sample').hidden=!course;const custom=f.profile.value==='custom';el('custom').hidden=!custom;el('auto').hidden=course||custom;f.papers.disabled=course;f.papers.value=course?2:4;f.minimum.value=course?12:3;f.cap.value=course?18:8;for(const k of ['name','aid','institution'])f.elements[k].disabled=!custom}
+f.profile.onchange=()=>{const course=f.profile.value==='course';el('sample').hidden=!course;const custom=f.profile.value==='custom';el('custom').hidden=!custom;el('auto').hidden=course||custom;f.papers.disabled=course;f.papers.value=course?2:custom?4:9;f.minimum.value=course?12:custom?3:15;f.cap.value=course?18:custom?8:20;f.calls.max=course||custom?1000:3000;f.calls.value=course||custom?600:2600;for(const k of ['name','aid','institution'])f.elements[k].disabled=!custom}
 f.profile.onchange()
 let timer
 async function refresh(){
